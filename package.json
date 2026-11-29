@@ -1,0 +1,17 @@
+{
+  "name": "running-app-prototype",
+  "version": "0.1.0",
+  "description": "Clickable mobile web prototype of a territory-based running app for Nigerian runners (Lagos, Abuja, Ogun State).",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "serve public -l 5055",
+    "dev": "serve public -l 5055"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "serve": "14.2.4"
+  }
+}
