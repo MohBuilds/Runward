@@ -1,71 +1,60 @@
-# Running App: clickable prototype
+# Runward
 
-A clickable mobile web prototype of a territory-based running app for runners in Nigeria. Runs claim zones on a map, and people compete as clubs, as individuals, or with friends in other cities.
+Run together. Move your club forward.
 
-The design is a white and orange interface sized for iPhone 17 Pro Max (440x956). It is a prototype: nothing is saved and it does not record real GPS. All data is sample data.
+A Nigeria-first, club-led running concept. **Runward is a working name, not a cleared trademark.** This repository is an implementation starter and discovery prototype, not a production fitness tracker.
 
-## What is in this repo
+## Run locally
 
-| Path | What it is |
-|---|---|
-| `public/index.html` | The prototype. Self-contained, with drawn maps. |
-| `public/real-map.html` | Same prototype with real OpenStreetMap maps (Leaflet). Needs internet. |
-| `docs/competitor-comparison.xlsx` | Comparison of this idea with INTVL. |
-| `docs/product-brand-architecture.md` | Product, brand and low-fidelity architecture document. |
-| `docs/pre-build-review.md` | What to fix or decide before writing production code. |
-| `docs/design-tokens.json` | Colours, font, sizes and radii used in the designs. |
-| `docs/figma-structure.md` | Map of the Figma file (all 32 screens, flows, sample content). |
-| `docs/LINKS.md` | Links to the Figma file, prototype and docs. |
-| `scripts/publish-to-github.sh` | Helper that creates the GitHub repo and adds a collaborator. |
+Built with Next.js App Router, React and TypeScript. Use Node.js 22.12+ and npm.
 
-Figma designs (mobile web screens, iPhone Duo screens, click-through prototype): https://www.figma.com/design/zkZ9KwI1YkuorJvZZvlerd
-
-## Requirements
-
-- Node.js 18 or newer (only to run the local server)
-- A modern browser
-- Internet access for `real-map.html` (it loads Leaflet from cdnjs and map tiles from OpenStreetMap)
-
-## Install
-
-```bash
-git clone <your-repo-url>
-cd running-app
+```sh
 npm install
+npm run dev
 ```
 
-## Run
+Open http://localhost:5055. Run `npm run check` for tests, ESLint, TypeScript and a production build. After building, `npm start` runs the production server on port 5055 (stop the dev server first).
 
-```bash
-npm start
-```
+## What works
 
-Then open http://localhost:5055 (drawn maps) or http://localhost:5055/real-map.html (real maps).
+The existing mobile flows, sample club selection, boards, territory illustrations, simulated run/pause/stop, and local saved demo run history. Demo history stays in this browser and is capped at 100 runs. Clearing browser data removes it. No account or server is required.
 
-You can also open `public/index.html` directly in a browser without installing anything.
+## What is illustrative
 
-## Usage example
+GPS, sign-in, club membership, privacy switches, map ownership, rewards, integrations, notifications, installation and sharing. Never use this prototype for location safety. The map is a concept illustration, not route guidance. Some legacy screens still describe future capabilities.
 
-1. Open the app and tap **Get started**, then step through the intro slides.
-2. Create an account, pick **Join a club**, and tap **Join** on a club.
-3. On Home, tap **Start run**. The live run screen simulates a run: distance and time count up and a dot moves along the route.
-4. Tap **Stop** to see the run summary with the zones you took.
-5. Use the tab bar to explore the territory map, leaderboards, competitions and privacy settings.
+## Project layout
 
-## Notes and known gaps
+- `src/app/`: Next.js App Router page, root layout, metadata, error and 404 boundaries.
+- `src/components/`: typed React client shell.
+- `src/features/prototype/`: isolated compatibility renderer with effect cleanup; its hash-based screens remain to be converted individually to React.
+- `src/features/runs/`: local demo run storage.
+- `src/domain/`: pure, tested proposed scoring rules, not yet connected to maps.
+- `src/styles/`: incumbent orange/white visual system.
+- `tests/`: scoring, storage and prototype mount/unmount regression tests.
+- `public/real-map.html`: clearly labelled archived map experiment; needs internet.
+- `docs/product/`: MVP, validation plan, proposed game rules and candid assessment.
+- `docs/engineering/`: architecture and implementation sequence.
+- `docs/archive/`: untouched original clickable prototype.
+- Existing `docs/` files: original discovery evidence; the newer product plan supersedes conflicting scope.
 
-- The prototype still shows Tokyo sample content. The Figma designs have been updated to Lagos, Abuja and Ogun State.
-- Route and zone coordinates in `real-map.html` are approximate and not matched to real roads.
-- OpenStreetMap's public tile server is for light use only. Use a paid or self-hosted map provider for production.
-- A web app can lose GPS tracking when the screen locks. Test this on real Android and iPhone devices before building further.
+Start with [PRODUCT.md](PRODUCT.md), [MVP](docs/product/mvp.md), [assessment](docs/product/startup-assessment.md), and [architecture](docs/engineering/architecture.md).
 
-## Publish to GitHub
+## First implementation milestone
 
-```bash
-gh auth login
-COLLABORATOR=<github-username> ./scripts/publish-to-github.sh running-app
-```
+Validate three club pilots, decide the scoring rules, and test recording on physical phones before building production tracking. No payment credentials or production services are needed for this starter.
 
-## License
+## Migration boundary
 
-MIT. See [LICENSE](LICENSE).
+The app is served and built by Next.js; Vite is removed. The existing screen renderer runs only after the React client shell mounts. It removes listeners and timers on unmount, including React Strict Mode remounts. Existing `#home`, `#territory` and other screen links still work. Screen-by-screen React rewrites and backend implementation remain future work; no new production GPS or authentication capability is implied.
+
+## Deploy to Netlify
+
+1. Import `MohBuilds/Runward` from GitHub in Netlify.
+2. Deploy branch: `main`. Base directory: leave empty (the Git repository root is the application).
+3. The committed `netlify.toml` sets build command `npm run build`, publish directory `.next`, and Node.js 22.
+4. Deploy. Netlify automatically installs its Next.js/OpenNext adapter. No environment variables are required for this demo.
+
+Use the Netlify site URL to view the concept. Do not drag the `.next` folder into Netlify Drop: this project uses the Next.js runtime. Local browser demo history is specific to each origin, so localhost history does not transfer to the deployed site.
+
+Official deployment reference: https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/

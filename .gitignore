@@ -38,3 +38,11 @@ Thumbs.db
 # Tooling state
 artifacts/
 .state/
+
+.npm-cache/
+.impeccable/
+
+*.tsbuildinfo
+
+# Netlify local state
+.netlify/
