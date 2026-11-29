@@ -1,0 +1,22 @@
+{
+  "color": {
+    "primary": "#FF6B1A",
+    "primaryDark": "#E8530E",
+    "ink": "#141414",
+    "background": "#FFFFFF",
+    "surface": "#F6F4F1",
+    "surfaceAlt": "#ECE8E3",
+    "line": "#E6E1DB",
+    "muted": "#77716B",
+    "tint": "#FFF1E8",
+    "friendZone": "#FFB27A",
+    "rivalZone": "#8F8A85",
+    "success": "#2E9E5B",
+    "mapBase": "#F3F1EC",
+    "water": "#CDE2EE",
+    "park": "#DCEBD2"
+  },
+  "font": { "family": "Inter", "weights": [400, 600, 700] },
+  "device": { "mobileWeb": { "name": "iPhone 17 Pro Max", "width": 440, "height": 956 }, "duo": { "width": 890, "height": 625, "screens": 2 } },
+  "radius": { "card": 20, "button": 28, "chip": 999 }
+}

@@ -11,6 +11,11 @@ The design is a white and orange interface sized for iPhone 17 Pro Max (440x956)
 | `public/index.html` | The prototype. Self-contained, with drawn maps. |
 | `public/real-map.html` | Same prototype with real OpenStreetMap maps (Leaflet). Needs internet. |
 | `docs/competitor-comparison.xlsx` | Comparison of this idea with INTVL. |
+| `docs/product-brand-architecture.md` | Product, brand and low-fidelity architecture document. |
+| `docs/pre-build-review.md` | What to fix or decide before writing production code. |
+| `docs/design-tokens.json` | Colours, font, sizes and radii used in the designs. |
+| `docs/figma-structure.md` | Map of the Figma file (all 32 screens, flows, sample content). |
+| `docs/LINKS.md` | Links to the Figma file, prototype and docs. |
 | `scripts/publish-to-github.sh` | Helper that creates the GitHub repo and adds a collaborator. |
 
 Figma designs (mobile web screens, iPhone Duo screens, click-through prototype): https://www.figma.com/design/zkZ9KwI1YkuorJvZZvlerd
