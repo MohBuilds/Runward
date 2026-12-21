@@ -1,5 +1,4 @@
-import { PrototypeApp } from "@/components/prototype-app";
+import PlayPage from "./play/page";
 
-export default function HomePage() {
-  return <PrototypeApp />;
-}
+export { metadata } from "./play/page";
+export default PlayPage;

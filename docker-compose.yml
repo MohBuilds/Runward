@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: whorunshere
+      POSTGRES_PASSWORD: whorunshere
+      POSTGRES_DB: whorunshere
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - whorunshere-data:/var/lib/postgresql/data
+volumes:
+  whorunshere-data:

@@ -1,9 +1,31 @@
-# Incumbent design system
+# Design system
 
-Preserve the existing mobile app visual direction during discovery: warm white surfaces, orange action accents, near-black ink, system sans-serif type, rounded controls and diagrammatic maps. The application is an Operate surface: legibility and clear actions take priority.
+## Idea
+The name is a question, so the mark is one: a question mark drawn as two running-track lanes. Its dot takes the colour of whoever holds a place. Grey dot: nobody holds it. This is the one brand device; do not add crowns, pins or runner icons.
 
-Primary #FF6B1A; pressed #E8530E; ink #141414; surface #F6F4F1; tint #FFF1E8; green #2E9E5B. Dark text on orange buttons. Existing light and dark theme behavior is retained.
+## Mark
+- Source: `src/app/play/mark.tsx` (`Mark`, `lanePath`). App icon: `public/whorunshere-mark.svg`.
+- Brand orange dot by default. On a place, a takeover or a share picture, the dot is the holder's colour.
+- Never stretch it, outline it or recolour the stroke. The stroke is the text colour.
 
-The 440px mobile shell is an intentional prototype constraint. A permanent demo notice must distinguish simulation and illustrative privacy controls. Do not present sample statistics as customer traction. Use a coherent SVG icon set, keyboard focus, reduced-motion support and accessible text labels.
+## Colour (light by default, dark by choice)
+Tokens live in `src/app/globals.css`. Light: page `#fff`, text `#0d0f12`, muted `#565d67`, brand `#f45d1e`, focus `#1d6fe0`, error `#b3261e`. Dark (`data-theme=dark`): page `#07080a`, text `#f4f5f6`, brand `#ff6a2b`. The switch is the half-moon button in the header; the choice is remembered.
 
-Production design still needs real-device accessibility and contrast work, an organiser flow, error states, and reusable feature components. The starter preserves the original flows rather than claiming a finished redesign.
+Seats, in join order: `#f45d1e`, `#2f86ea`, `#9b5de5`, `#d19a00`. Unheld: `var(--unheld)`. Colour never carries meaning alone: a name or status text sits beside it.
+
+Actions are filled with the text colour (black in light, white in dark), so a button is never mistaken for a player.
+
+## Type
+Geist, bundled with the build through `next/font`. Headlines are 700 with tight tracking; hero is `clamp(52px, 8.4vw, 104px)`. Numbers in rankings are tabular.
+
+## Shape and space
+Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the glow on a map pin. Controls are at least 44px tall.
+
+## Signature pieces
+- **Globe** (`src/components/ui/globe.tsx`, Aceternity UI, set up in `src/app/play/hero-globe.tsx`): an obsidian globe in both themes, centred on Lagos, Nigeria lit orange, lines running from Lagos to other cities in player colours. Home only. Lines and ripples stop under reduced motion. `/globe` shows the original demo.
+- **Map:** our own drawing of central Lagos (lagoon, main roads, bridges) from OpenStreetMap data, pins in holder colour, "?" when unheld. Keep the attribution.
+- **Takeover:** the dot drops into the mark. The only celebratory motion.
+- **Share picture** (`share-card.ts`): 1080×1080, mark, holder, place.
+
+## Words
+"Holds" is for owning a place. "Runs" stays in the name. Say "walk or run". Say "place", not "territory". Never show invented scores or people.
