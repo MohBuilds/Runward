@@ -1,13 +1,11 @@
-# Runward product direction
+# Who Runs Here
 
-Status: working hypothesis, based on the supplied discovery documents. No interviews, traction, partnership or revenue claims have been validated.
+**For:** small groups of friends in Lagos who walk or run.
 
-Runward helps Lagos run clubs turn weekly participation into a shared neighbourhood competition. The organiser is the first customer; club runners are the users. Working promise: give your club a reason to show up again next week.
+**Promise:** find out who holds your places. Every kilometre counts equally, at any pace.
 
-Start in one Lagos cluster with three nearby clubs. Focus on a weekly club challenge, member participation, a club board and a shareable weekly result. Territory is an engagement hypothesis, not the business moat.
+**The loop:** start a league, invite friends, log distance at a place, take it over, share the news, win it back.
 
-Preserve solo participation as a future option. Defer city expansion, friends leagues, coaching, paid races, sponsor prizes, corporate wellness and live tracking. Use an organiser-led concierge pilot before automation.
+**Not yet:** accounts and sign-in, GPS tracking, clubs, payments or prizes.
 
-Success means clubs voluntarily repeat the challenge. Downloads and signup counts alone do not prove this. See docs/product/mvp.md for proposed decision thresholds.
-
-Working name: Runward, combining running with forward movement. Naming is provisional; trademark, domain, app-store and linguistic checks remain open.
+**Open questions:** whether friends come back in week two; the name's trademark and domain checks.

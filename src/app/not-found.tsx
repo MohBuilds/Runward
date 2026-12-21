@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Shell } from "./play/shell";
+
 export default function NotFound() {
-  return <main className="error-page"><h1>This route is unclaimed.</h1><p>We couldn’t find that page.</p><Link className="btn" href="/">Back to Runward</Link></main>;
+  return <Shell><h1>Nobody runs here.</h1><p>We could not find that page.</p><Link className="rw-button" href="/">Back to Who Runs Here</Link></Shell>;
 }

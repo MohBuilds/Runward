@@ -1,60 +1,42 @@
-# Runward
+# Who Runs Here
 
-Run together. Move your club forward.
+Walk or run with friends and take over places. Pick three places; whoever covers the most distance there this week holds them.
 
-A Nigeria-first, club-led running concept. **Runward is a working name, not a cleared trademark.** This repository is an implementation starter and discovery prototype, not a production fitness tracker.
+## Quick start
 
-## Run locally
-
-Built with Next.js App Router, React and TypeScript. Use Node.js 22.12+ and npm.
+Needs Node 22.18+ and the [Neon CLI](https://neon.com/docs/reference/neon-cli), with access to the Neon project.
 
 ```sh
 npm install
+neon login
+neon env pull            # writes .env.local
+# add NEON_AUTH_COOKIE_SECRET=<32+ random characters> to .env.local
+npm run db:migrate
 npm run dev
 ```
 
-Open http://localhost:5055. Run `npm run check` for tests, ESLint, TypeScript and a production build. After building, `npm start` runs the production server on port 5055 (stop the dev server first).
+Open http://localhost:5055. To work offline, `docker compose up -d` starts a local Postgres instead; put its URL in `DATABASE_URL` (sign-in and live updates then stay off).
 
-## What works
+## Commands
 
-The existing mobile flows, sample club selection, boards, territory illustrations, simulated run/pause/stop, and local saved demo run history. Demo history stays in this browser and is capped at 100 runs. Clearing browser data removes it. No account or server is required.
+| Command | Does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run check` | Lint, type check and production build |
+| `npm run db:migrate` | Apply database migrations |
+| `npm run db:cleanup` | Delete expired data |
 
-## What is illustrative
+## Docs
 
-GPS, sign-in, club membership, privacy switches, map ownership, rewards, integrations, notifications, installation and sharing. Never use this prototype for location safety. The map is a concept illustration, not route guidance. Some legacy screens still describe future capabilities.
+- [Setup, phones and deployment](docs/setup.md)
+- [Architecture](docs/architecture.md)
+- [Product](PRODUCT.md)
+- [Design system](DESIGN.md)
 
-## Project layout
+## Status
 
-- `src/app/`: Next.js App Router page, root layout, metadata, error and 404 boundaries.
-- `src/components/`: typed React client shell.
-- `src/features/prototype/`: isolated compatibility renderer with effect cleanup; its hash-based screens remain to be converted individually to React.
-- `src/features/runs/`: local demo run storage.
-- `src/domain/`: pure, tested proposed scoring rules, not yet connected to maps.
-- `src/styles/`: incumbent orange/white visual system.
-- `tests/`: scoring, storage and prototype mount/unmount regression tests.
-- `public/real-map.html`: clearly labelled archived map experiment; needs internet.
-- `docs/product/`: MVP, validation plan, proposed game rules and candid assessment.
-- `docs/engineering/`: architecture and implementation sequence.
-- `docs/archive/`: untouched original clickable prototype.
-- Existing `docs/` files: original discovery evidence; the newer product plan supersedes conflicting scope.
+A pilot for friends, live on Vercel. Distances are self-reported; there is no GPS tracking yet. Guests can play, and signing in keeps leagues across devices.
 
-Start with [PRODUCT.md](PRODUCT.md), [MVP](docs/product/mvp.md), [assessment](docs/product/startup-assessment.md), and [architecture](docs/engineering/architecture.md).
+## Licence
 
-## First implementation milestone
-
-Validate three club pilots, decide the scoring rules, and test recording on physical phones before building production tracking. No payment credentials or production services are needed for this starter.
-
-## Migration boundary
-
-The app is served and built by Next.js; Vite is removed. The existing screen renderer runs only after the React client shell mounts. It removes listeners and timers on unmount, including React Strict Mode remounts. Existing `#home`, `#territory` and other screen links still work. Screen-by-screen React rewrites and backend implementation remain future work; no new production GPS or authentication capability is implied.
-
-## Deploy to Netlify
-
-1. Import `MohBuilds/Runward` from GitHub in Netlify.
-2. Deploy branch: `main`. Base directory: leave empty (the Git repository root is the application).
-3. The committed `netlify.toml` sets build command `npm run build`, publish directory `.next`, and Node.js 22.
-4. Deploy. Netlify automatically installs its Next.js/OpenNext adapter. No environment variables are required for this demo.
-
-Use the Netlify site URL to view the concept. Do not drag the `.next` folder into Netlify Drop: this project uses the Next.js runtime. Local browser demo history is specific to each origin, so localhost history does not transfer to the deployed site.
-
-Official deployment reference: https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/
+[MIT](LICENSE)

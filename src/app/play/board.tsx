@@ -1,0 +1,269 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Board } from "@/server/league/service";
+import { api, ApiError, km, requestId, share } from "./client";
+import { InvitePanel } from "./invite-panel";
+import { watchLeague } from "./live";
+import { Mark } from "./mark";
+import { shareTakeover } from "./share-card";
+import { Shell } from "./shell";
+import { cardState, gapLine, Ranking, type Row } from "./standings";
+import TurfMap from "./turf-map";
+
+const colours = ["#f45d1e", "#2f86ea", "#9b5de5", "#d19a00"];
+type Win = { place: string; passed: string[]; line?: string };
+const unheld = "var(--unheld)";
+type Entry = Board["entries"][number];
+type Place = Board["places"][number];
+
+function rowsFor(data: Board, place: Place): Row[] {
+  return place.ranking.map(r => {
+    const seat = data.members.findIndex(m => m.id === r.member);
+    return { id: r.member, metres: r.metres, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
+  });
+}
+const holderName = (rows: Row[], holder: string | null) => holder ? rows.find(r => r.id === holder)!.name : null;
+function statusOf(data: Board, place: Place) {
+  const name = holderName(rowsFor(data, place), place.holder);
+  if (name) return `${name} ${place.holder === data.me ? "hold" : "holds"} this place`;
+  return place.ranking[0]?.metres ? "Tied for first" : "Nobody holds it yet";
+}
+
+export default function LeagueBoard({ id }: { id: string }) {
+  const router = useRouter();
+  const [data, setData] = useState<Board | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [place, setPlace] = useState(0);
+  const [distance, setDistance] = useState("");
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState("");
+  const [win, setWin] = useState<Win | null>(null);
+  const [focusOn, setFocusOn] = useState<{ target: string } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const draft = useRef({ id: "", body: "" });
+
+  const makeLink = useCallback(async (token: string) => {
+    const session = await api<{ origin: string | null }>("/session", "POST", {});
+    return `${session.origin || location.origin}/play#join=${token}`;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const board = await api<Board>(`/leagues/${id}`);
+      setData(board);
+      // Drop an edit whose entry has closed or been removed elsewhere.
+      setEditing(old => old && (board.entries.find(e => e.id === old.id) ?? null));
+      setLoadError("");
+      return board;
+    } catch (e) {
+      if ((e as ApiError).code === "unavailable") setData(null);
+      setLoadError((e as Error).message);
+      return null;
+    }
+  }, [id]);
+
+  useEffect(() => {
+    const start = setTimeout(async () => {
+      await refresh();
+      const token = sessionStorage.getItem(`whorunshere.link.${id}`);
+      if (token) makeLink(token).then(setLink, () => {});
+    });
+    const onReturn = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onReturn);
+    return () => { clearTimeout(start); document.removeEventListener("visibilitychange", onReturn); };
+  }, [id, refresh, makeLink]);
+
+  useEffect(() => watchLeague(id, () => { refresh(); }), [id, refresh]);
+
+  const open = win !== null;
+  useEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
+
+  useEffect(() => {
+    if (!focusOn) return;
+    const element = focusOn.target === "distance" ? input.current : document.getElementById(focusOn.target);
+    element?.focus();
+    if (focusOn.target === "distance") element?.scrollIntoView({ block: "center" });
+  }, [focusOn]);
+
+  if (!data) return <Shell>
+    <p role="status">{loadError || "Opening your league…"}</p>
+    {loadError && <p><button type="button" onClick={refresh}>Try again</button> <Link href="/">Back to start</Link></p>}
+  </Shell>;
+
+  const { season, phase, me } = data;
+  const nickname = (member: string) => data.members.find(m => m.id === member)?.nickname ?? "Former player";
+  const who = (member: string) => member === me ? "You" : nickname(member);
+  const colour = (member: string | null) => member ? colours[data.members.findIndex(m => m.id === member)] : unheld;
+  const current = data.places[place];
+  const rows = rowsFor(data, current);
+  const pins = data.places.filter(p => p.lat !== null && p.lon !== null).map(p => ({
+    idx: p.idx, label: p.label, lat: p.lat!, lon: p.lon!, colour: colour(p.holder), status: statusOf(data, p),
+    initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
+  }));
+  const winnerLine = data.winners.length
+    ? `${data.winners.map(who).join(" and ")} ${data.winners.length > 1 || data.winners[0] === me ? "take" : "takes"} the season`
+    : "No winner this season";
+  const deadline = season && new Date(season.endsAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const outing = (entry: Entry) => data.entries.length - data.entries.findIndex(e => e.id === entry.id);
+
+  async function act(work: () => Promise<unknown>) {
+    setBusy(true); setNotice("");
+    try { await work(); return await refresh() ?? true; }
+    catch (e) {
+      setNotice((e as Error).message);
+      if (["week_over", "conflict"].includes((e as ApiError).code)) await refresh();
+      return null;
+    } finally { setBusy(false); }
+  }
+
+  function startEdit(entry: Entry) {
+    setEditing(entry); setPlace(entry.place); setDistance(String(entry.metres / 1000)); setNotice("");
+    setFocusOn({ target: "distance" });
+  }
+  function cancelEdit() {
+    if (editing) setFocusOn({ target: `edit-${editing.id}` });
+    setEditing(null); setDistance("");
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!season) return;
+    const value = distance.trim().replace(",", ".");
+    const base = { season: season.seq, week: season.week, place, km: value };
+    const edited = editing;
+    let result: { passed: string[]; took: boolean } | undefined;
+    const board = await act(async () => {
+      if (edited) return api(`/leagues/${id}/entries/${edited.id}`, "PATCH", { ...base, version: edited.version });
+      // An unchanged draft keeps its ID, so retrying after a dropped connection cannot count twice.
+      const body = JSON.stringify(base);
+      if (draft.current.body !== body) draft.current = { id: requestId(), body };
+      result = await api(`/leagues/${id}/entries`, "POST", { ...base, submissionId: draft.current.id });
+    });
+    if (!board) { setFocusOn({ target: "distance" }); return; }
+    draft.current = { id: "", body: "" };
+    setDistance(""); setEditing(null);
+    const saved = edited ? "Outing corrected." : `${value} km logged at ${current.label}.`;
+    if (board !== true) {
+      const updated = rowsFor(board, board.places[place]);
+      setNotice(`${saved} You have ${km(updated.find(r => r.id === board.me)!.metres)} km there. ${statusOf(board, board.places[place])}.`);
+    } else setNotice(saved);
+    if (edited) setFocusOn({ target: `edit-${edited.id}` });
+    else if (result?.took) {
+      const won = { place: current.label, passed: result.passed };
+      setWin(won);
+      // Fetched now, so sharing stays inside the tap that the share sheet requires.
+      api<{ line: string | null }>(`/leagues/${id}/taunt`, "POST", {}).then(({ line }) => { if (line) setWin(old => old && { ...old, line }); }, () => {});
+    }
+  }
+
+  async function newLink() {
+    await act(async () => {
+      const { invite } = await api<{ invite: string }>(`/leagues/${id}/invite`, "POST", {});
+      sessionStorage.setItem(`whorunshere.link.${id}`, invite);
+      setLink(await makeLink(invite));
+    });
+  }
+
+  const leader = current.holder && current.holder !== me ? current.ranking[0] : null;
+  const inviteText = leader
+    ? `${nickname(leader.member)} has ${km(leader.metres)} km at ${current.label} this week. Can you take it? Walk or run, every km counts. Join ${data.name} on Who Runs Here: ${link}`
+    : `Who will hold ${current.label} this week? Walk or run with us in ${data.name} on Who Runs Here: ${link}`;
+  const invite = data.canInvite && <InvitePanel
+    title={data.members.length < 2 ? "Invite your first friend" : "Invite another player"}
+    note={data.members.length < 2 ? "Week 1 starts the moment they join." : "Up to four can join during week 1."}
+    link={link} message={inviteText} busy={busy} onNewLink={newLink}/>;
+
+  return <Shell tag={season ? `Season ${season.seq}` : undefined}>
+    <div className="rw-week">
+      <p className="rw-league-name">{data.name}</p>
+      <h1>{phase === "waiting" ? "Waiting for a friend" : phase === "finished" ? winnerLine : `Week ${season!.week} of 4`}</h1>
+      <p>{phase === "waiting" ? "The four weeks start when your first friend joins." : phase === "active" ? `Closes ${deadline}` : "Final board and points below."}</p>
+      {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
+    </div>
+    {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
+
+    {phase === "waiting" && invite}
+
+    <div className={pins.length ? "rw-board" : "rw-board rw-nomap"}>
+      <section className="rw-place" data-state={cardState(rows, me)} aria-labelledby="place-name">
+        <div className="rw-selector" role="group" aria-label="Places">{data.places.map(p => <button type="button" key={p.idx} aria-pressed={p.idx === place} onClick={() => setPlace(p.idx)}>
+          <span><i style={{ background: colour(p.holder) }}/>{p.label}</span>
+          <small>{p.holder ? who(p.holder) : p.ranking[0]?.metres ? "Tied" : "Open"}</small>
+        </button>)}</div>
+        <h2 id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
+        <p className="rw-status">{statusOf(data, current)}</p>
+        <Ranking rows={rows} me={me}/>
+        {phase !== "waiting" && <p className="rw-target">{phase === "active" ? gapLine(rows, me) : "Final week."}</p>}
+        {phase === "active" && <form onSubmit={submit}>
+          {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
+          <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "log-rule"} onChange={e => setDistance(e.target.value)}/></label>
+          <div className="rw-actions">
+            <button disabled={busy}>{busy ? "Saving…" : editing ? "Save change" : "Log distance"}</button>
+            {editing && <button type="button" className="rw-secondary" onClick={cancelEdit}>Cancel</button>}
+          </div>
+          <p className="rw-note" id="log-rule">Enter just the distance you covered here on this outing.</p>
+        </form>}
+        <p role="status" className="rw-notice">{notice}</p>
+        <button type="button" className="rw-link" onClick={refresh}>Refresh standings</button>
+      </section>
+      {pins.length > 0 && <div className="rw-mapside">
+        <TurfMap pins={pins} selected={place} onSelect={setPlace}/>
+        {current.lat === null && <p className="rw-note">{current.label} has no map pin. It plays the same.</p>}
+      </div>}
+    </div>
+    {pins.length === 0 && <p className="rw-note">Custom places have no map pins. They play the same.</p>}
+
+    <ul className="rw-legend" aria-label="Players and places held">{data.members.map((m, i) => <li key={m.id}><i style={{ background: colours[i] }}/><span>{m.nickname}{m.id === me ? " (you)" : ""}</span><strong>holds {data.places.filter(p => p.holder === m.id).length}</strong></li>)}</ul>
+
+    {phase !== "waiting" && invite}
+
+    {data.entries.length > 0 && <section><h2>Your outings this week</h2><ul>{data.entries.map(e => <li key={e.id}>
+      <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label}</span>
+      <span className="rw-actions">
+        <button type="button" id={`edit-${e.id}`} className="rw-link" aria-label={`Edit outing ${outing(e)}`} onClick={() => startEdit(e)}>Edit</button>
+        <button type="button" className="rw-link" disabled={busy} aria-label={`Delete outing ${outing(e)}`} onClick={async () => {
+          if (confirm(`Delete ${km(e.metres)} km at ${data.places[e.place].label}?`) && await act(() => api(`/leagues/${id}/entries/${e.id}`, "DELETE", { season: season!.seq, week: season!.week, version: e.version }))) { setNotice("Outing deleted."); setFocusOn({ target: "outings-done" }); }
+        }}>Delete</button>
+      </span>
+    </li>)}</ul></section>}
+    <span id="outings-done" tabIndex={-1} className="rw-hidden">Outing list updated</span>
+
+    {season && <section><h2>{phase === "finished" ? "Final season table" : "Season points"}</h2>
+      <p className="rw-note">One point for each place you hold when a week closes.</p>
+      <ol>{data.table.map(r => <li key={r.member}><span>{who(r.member)}</span><span>{r.points} {r.points === 1 ? "point" : "points"}</span></li>)}</ol>
+    </section>}
+
+    {data.recaps.length > 0 && <section><h2>Weekly results</h2>{data.recaps.map(r => {
+      const summary = r.holders.map((h, i) => `${data.places[i].label}: ${h ? nickname(h) : "no holder"}`);
+      return <div className="rw-recap" key={r.week}>
+        <h3>Week {r.week}</h3>
+        <ul>{summary.map(line => <li key={line}>{line}</li>)}</ul>
+        <button type="button" className="rw-link" aria-label={`Share week ${r.week}`} onClick={() => share(`${data.name}, week ${r.week} on Who Runs Here. ${summary.join(" · ")}`)}>Share</button>
+      </div>;
+    })}<p className="rw-note">Sharing shows your place names to whoever you send it to.</p></section>}
+
+    {data.history.length > 0 && <section><h2>Past seasons</h2><ul>{data.history.map(h => <li key={h.seq}><span>Season {h.seq}</span><span>{h.winners.length ? `Won by ${h.winners.map(who).join(" and ")}` : "No winner"}</span></li>)}</ul></section>}
+
+    <details className="rw-soon"><summary>Privacy and leaving</summary>
+      <p>We store nicknames, place names and the distances you type. No routes or location.</p>
+      <button type="button" className="rw-link" onClick={async () => { if (confirm("Erase your entries and name from this league? Results are recalculated and you cannot return.") && await act(() => api(`/leagues/${id}/me`, "DELETE", {}))) router.push("/"); }}>Erase my data</button>
+      {data.captain && <button type="button" className="rw-link" onClick={async () => { if (confirm("Delete this league and its history for everyone?") && await act(() => api(`/leagues/${id}`, "DELETE", {}))) router.push("/"); }}>Delete league for everyone</button>}
+    </details>
+
+    {win && <dialog ref={dialog} className="rw-win" aria-labelledby="win-title" onClose={() => { setWin(null); setFocusOn({ target: "distance" }); }}>
+      <Mark size={88} dot={colour(me)}/>
+      <h2 id="win-title">You take {win.place}!</h2>
+      <p>{win.passed.length ? `You passed ${win.passed.join(" and ")}.` : "It is yours until someone moves further."}</p>
+      <button type="button" onClick={async () => setNotice(await shareTakeover(win.place, nickname(me), colour(me), win.line ?? `I now hold ${win.place} on Who Runs Here. Come and take it back.`))}>Share the picture</button>
+      {win.line && <p className="rw-note">“{win.line}”</p>}
+      <p role="status">{notice.startsWith("Picture") ? notice : ""}</p>
+      <form method="dialog"><button className="rw-link">Keep moving</button></form>
+    </dialog>}
+  </Shell>;
+}
