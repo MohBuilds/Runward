@@ -173,7 +173,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const leader = current.holder && current.holder !== me ? current.ranking[0] : null;
   const inviteText = leader
     ? `${nickname(leader.member)} has ${km(leader.metres)} km at ${current.label} this week. Can you take it? Walk or run, every km counts. Join ${data.name} on Who Runs Here: ${link}`
-    : `Who will hold ${current.label} this week? Walk or run with us in ${data.name} on Who Runs Here: ${link}`;
+    : `Join ${data.name}. We’re playing for ${current.label} this week. Walk or run with us: ${link}`;
   const invite = data.canInvite && <InvitePanel
     title={data.members.length < 2 ? "Invite your first friend" : "Invite another player"}
     note={data.members.length < 2 ? "Week 1 starts the moment they join." : "Up to four can join during week 1."}
@@ -182,8 +182,11 @@ export default function LeagueBoard({ id }: { id: string }) {
   return <Shell tag={season ? `Season ${season.seq}` : undefined}>
     <div className="rw-week">
       <p className="rw-league-name">{data.name}</p>
-      <h1>{phase === "waiting" ? "Waiting for a friend" : phase === "finished" ? winnerLine : `Week ${season!.week} of 4`}</h1>
-      <p>{phase === "waiting" ? "The four weeks start when your first friend joins." : phase === "active" ? `Closes ${deadline}` : "Final board and points below."}</p>
+      {phase === "active" ? <><p>Week {season!.week} of 4 · Closes {deadline}</p>
+        <h1>{current.holder ? `${who(current.holder)} ${current.holder === me ? "hold" : "holds"} ${current.label}` : `${current.label} · ${statusOf(data, current)}`}</h1>
+        <p className="rw-lead-gap">{gapLine(rows, me)}</p></> : <>
+      <h1>{phase === "waiting" ? "Waiting for a friend" : winnerLine}</h1>
+      <p>{phase === "waiting" ? "The four weeks start when your first friend joins." : "Final board and points below."}</p></>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
@@ -199,7 +202,7 @@ export default function LeagueBoard({ id }: { id: string }) {
         <h2 id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
         <p className="rw-status">{statusOf(data, current)}</p>
         <Ranking rows={rows} me={me}/>
-        {phase !== "waiting" && <p className="rw-target">{phase === "active" ? gapLine(rows, me) : "Final week."}</p>}
+        
         {phase === "active" && <form onSubmit={submit}>
           {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
           <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "log-rule"} onChange={e => setDistance(e.target.value)}/></label>

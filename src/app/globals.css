@@ -163,7 +163,7 @@ body{margin:0;background:var(--bg)}
   .rw-hero,.rw .rw-how,.rw-board,.rw-board.rw-nomap{grid-template-columns:minmax(0,1fr)}
   .rw-hero{gap:8px;padding:28px 0 16px}
   .rw-hero p{font-size:17px;margin-bottom:20px}
-  .rw-globe{order:-1;width:112%;margin-inline:-6%}
+  .rw-globe{order:0;width:112%;margin-inline:-6%}
   .rw-how>div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}
   .rw-mapside{order:0}
   .rw-pin span{display:none}
@@ -190,3 +190,4 @@ body{margin:0;background:var(--bg)}
 @media (min-width: 761px) {
   .rw-board { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 }
+.rw-week p.rw-lead-gap { font-size: clamp(20px, 3vw, 32px); color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }

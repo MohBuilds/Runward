@@ -17,7 +17,7 @@ export function gapLine(rows: Row[], me: string) {
   const bestOther = Math.max(0, ...rows.filter(r => r.id !== me).map(r => r.metres));
   switch (cardState(rows, me)) {
     case "empty": return "Any distance takes this place.";
-    case "trailing": return `${km(bestOther - mine)} km to tie · more than ${km(bestOther - mine)} km to lead`;
+    case "trailing": return `${km(bestOther - mine)} km behind the lead`;
     case "tied": return "Level at the top · any more distance takes the lead";
     case "leading": return `You lead by ${km(mine - bestOther)} km`;
   }

@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createAuthClient } from "@neon/auth/next";
 import { ApiError } from "./client";
 import { landmarks } from "./places";
+
+const authClient = createAuthClient();
 
 export type Draft = { name: string; nickname: string; places: string[]; custom: boolean[]; consent: boolean };
 export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(l => l.label), custom: [false, false, false], consent: false });
@@ -37,6 +40,7 @@ function fromServer(error: unknown): Problem {
 export function SetupForm({ joining, draft, onChange, onSubmit }: {
   joining: boolean; draft: Draft; onChange: (draft: Draft) => void; onSubmit: () => Promise<void>;
 }) {
+  const auth = authClient.useSession();
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -91,7 +95,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit }: {
       <h3>Before you {joining ? "join" : "create"}</h3>
       <ul>
         <li>Players in this league see your nickname, your distances and the place names.</li>
-        <li>This browser is your only key. Clearing its data loses your place in the league.</li>
+        <li>{auth.data?.user ? "Sign in with this account on another device to reopen your leagues." : auth.isPending || auth.error ? "Guest places are saved in this browser. Account places follow your sign-in across devices." : "You’re playing as a guest. Sign in on this browser before clearing its data to keep your place."}</li>
         <li>A league nobody uses for 90 days is deleted.</li>
       </ul>
       <label className="rw-check"><input type="checkbox" name="consent" checked={draft.consent} onChange={e => set({ consent: e.target.checked })} {...invalid("consent")}/><span>I understand and agree</span></label>

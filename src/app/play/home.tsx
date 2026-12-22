@@ -78,7 +78,7 @@ export default function Home() {
   return <Shell>
     {invite === undefined ? <p role="status">Opening…</p> : invite ? <section className="rw-form">
       <h1>Join the league</h1>
-      <p>A friend wants to take you on. Three places, four weeks, and every kilometre you walk or run counts the same.</p>
+      <p>Choose a nickname your friends will recognise. Once you join, pick a place and log your first walk or run.</p>
       {problem}
       <SetupForm joining draft={draft} onChange={setDraft} onSubmit={submit}/>
       <button type="button" className="rw-link" onClick={dropInvite}>Not joining? Start your own league</button>
@@ -95,7 +95,7 @@ export default function Home() {
       <div className="rw-hero">
         <div>
           <h1>Who runs<br/>here<span>?</span></h1>
-          <p>Turn your usual walks and runs into a league with friends. Pick three local places and see who holds each one by the end of the week.</p>
+          <p>Pick three places with friends. Log your walks and runs. Whoever covers the most distance at a place holds it that week.</p>
           <button type="button" onClick={() => setStarting(true)}>Start a league</button>
           <p className="rw-note">2–4 players · 4 weeks · Every kilometre counts equally</p>
         </div>
@@ -104,7 +104,7 @@ export default function Home() {
       <section className="rw-how" aria-label="How it works">
         <div><Mark size={40} dot="var(--unheld)"/><h2>Pick your places</h2><p>Choose three public places you already visit. Invite a friend and your first week begins.</p></div>
         <div><Mark size={40} dot="#2f86ea"/><h2>Take the lead</h2><p>Log the distance you walk or run at a place. Cover the most there this week to take the lead.</p></div>
-        <div><Mark size={40}/><h2>Hold it for a point</h2><p>Finish the week ahead at a place to earn one point. Ties earn none. The most points after four weeks wins.</p></div>
+        <div><Mark size={40}/><h2>Hold it for a point</h2><p>Finish the week ahead at a place to earn one point. Ties earn none. The player with the most points after four weeks wins.</p></div>
       </section>
       <section className="rw-close">
         <h2>Who would you play with?</h2>

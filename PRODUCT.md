@@ -6,6 +6,6 @@
 
 **The loop:** start a league, invite friends, log distance at a place, take it over, share the news, win it back.
 
-**Not yet:** accounts and sign-in, GPS tracking, clubs, payments or prizes.
+**Not yet:** GPS tracking, clubs, payments or prizes.
 
 **Open questions:** whether friends come back in week two; the name's trademark and domain checks.
