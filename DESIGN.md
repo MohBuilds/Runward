@@ -23,9 +23,11 @@ Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the 
 
 ## Signature pieces
 - **Globe** (`src/components/ui/globe.tsx`, Aceternity UI, set up in `src/app/play/hero-globe.tsx`): an obsidian globe in both themes, centred on Lagos, Nigeria lit orange, lines running from Lagos to other cities in player colours. Home only. Lines and ripples stop under reduced motion.
-- **Map:** our own drawing of central Lagos (lagoon, main roads, bridges) from OpenStreetMap data, pins in holder colour, "?" when unheld. Keep the attribution.
+- **Map:** our own drawing of central Lagos (lagoon, main roads, bridges) from OpenStreetMap data, pins in holder colour, "?" when unheld. Places the captain typed have no position, so they get markers in a strip along the top of the map. Keep the attribution.
+- **Home example** (`hero-demo.tsx`): one place card built from the real board parts, hanging just south of Lagos on the globe. Log a sample walk or run and watch the lead change. Labelled as an example; nothing is saved.
+- **Invitation** (`invite-view.tsx`): leads with who invited you, the league name, its players and the three places with this week's holders, beside the map.
 - **Takeover:** the dot drops into the mark. The only celebratory motion.
 - **Share picture** (`share-card.ts`): 1080×1080, mark, holder, place.
 
 ## Words
-"Holds" is for owning a place. "Runs" stays in the name. Say "walk or run". Say "place", not "territory". Never show invented scores or people.
+"Holds" is for owning a place. A tie earns nothing, so always say "more than X km" to take one, never "X km". "Runs" stays in the name. Say "walk or run". Say "place", not "territory". Never show invented people: examples say "You" and "Your friend", and say they are examples.

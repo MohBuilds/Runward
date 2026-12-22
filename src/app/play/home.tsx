@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, requestId } from "./client";
+import { HeroDemo } from "./hero-demo";
 import { HeroGlobe } from "./hero-globe";
+import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
 import { emptyDraft, SetupForm } from "./setup-form";
 import { Shell } from "./shell";
@@ -76,13 +78,10 @@ export default function Home() {
   const problem = error && <p role="alert" className="rw-problem">{error} <button type="button" className="rw-link" onClick={connect}>Retry</button></p>;
 
   return <Shell>
-    {invite === undefined ? <p role="status">Opening…</p> : invite ? <section className="rw-form">
-      <h1>Join the league</h1>
-      <p>Choose a nickname your friends will recognise. Once you join, pick a place and log your first walk or run.</p>
+    {invite === undefined ? <p role="status">Opening…</p> : invite ? <>
       {problem}
-      <SetupForm joining draft={draft} onChange={setDraft} onSubmit={submit}/>
-      <button type="button" className="rw-link" onClick={dropInvite}>Not joining? Start your own league</button>
-    </section> : starting ? <section className="rw-form">
+      <InviteView token={invite} draft={draft} onChange={setDraft} onSubmit={submit} onDrop={dropInvite}/>
+    </> : starting ? <section className="rw-form">
       <button type="button" className="rw-link" onClick={() => setStarting(false)}>← Back</button>
       <h1 ref={heading} tabIndex={-1}>Start a league</h1>
       {problem}
@@ -95,15 +94,18 @@ export default function Home() {
       <div className="rw-hero">
         <div>
           <h1>Who runs<br/>here<span>?</span></h1>
-          <p>Pick three places with friends. Log your walks and runs. Whoever covers the most distance at a place holds it that week.</p>
+          <p>Pick three places with friends. Whoever walks or runs the most at a place this week holds it. Try taking one.</p>
           <button type="button" onClick={() => setStarting(true)}>Start a league</button>
           <p className="rw-note">2–4 players · 4 weeks · Every kilometre counts equally</p>
         </div>
-        <HeroGlobe/>
+        <div className="rw-stage">
+          <HeroGlobe/>
+          <HeroDemo/>
+        </div>
       </div>
       <section className="rw-how" aria-label="How it works">
         <div><Mark size={40} dot="var(--unheld)"/><h2>Pick your places</h2><p>Choose three public places you already visit. Invite a friend and your first week begins.</p></div>
-        <div><Mark size={40} dot="#2f86ea"/><h2>Take the lead</h2><p>Log the distance you walk or run at a place. Cover the most there this week to take the lead.</p></div>
+        <div><Mark size={40} dot="#2f86ea"/><h2>Take the lead</h2><p>Log the distance you cover at a place. Going past the leader takes it; drawing level does not.</p></div>
         <div><Mark size={40}/><h2>Hold it for a point</h2><p>Finish the week ahead at a place to earn one point. Ties earn none. The player with the most points after four weeks wins.</p></div>
       </section>
       <section className="rw-close">

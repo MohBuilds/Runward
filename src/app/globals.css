@@ -89,7 +89,6 @@ body{margin:0;background:var(--bg)}
 .rw-week p{margin:0;color:var(--muted);font-size:14px}
 .rw-week button{margin-top:16px}
 .rw-board{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start;margin-top:20px}
-.rw-board.rw-nomap{grid-template-columns:minmax(0,560px)}
 .rw .rw-board section{margin:0}
 .rw-mapside{order:-1;min-width:0}
 .rw-place,.rw-invite{background:var(--surface);border:1px solid var(--line);border-radius:var(--R);padding:clamp(16px,2.4vw,26px)}
@@ -160,10 +159,10 @@ body{margin:0;background:var(--bg)}
 }
 
 @media(max-width:760px){
-  .rw-hero,.rw .rw-how,.rw-board,.rw-board.rw-nomap{grid-template-columns:minmax(0,1fr)}
+  .rw-hero,.rw .rw-how,.rw-board{grid-template-columns:minmax(0,1fr)}
   .rw-hero{gap:8px;padding:28px 0 16px}
   .rw-hero p{font-size:17px;margin-bottom:20px}
-  .rw-globe{order:0;width:112%;margin-inline:-6%}
+  .rw-globe{width:112%;margin-inline:-6%}
   .rw-how>div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}
   .rw-mapside{order:0}
   .rw-pin span{display:none}
@@ -190,4 +189,59 @@ body{margin:0;background:var(--bg)}
 @media (min-width: 761px) {
   .rw-board { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 }
-.rw-week p.rw-lead-gap { font-size: clamp(20px, 3vw, 32px); color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rw-week p.rw-lead-gap { font-size: clamp(17px, 2vw, 21px); color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 6px; }
+
+/* Home: a playable place card in front of the globe. */
+/* The card hangs just south of Lagos, over the Gulf of Guinea, so Lagos and the lines into Nigeria stay in view. */
+.rw-stage{min-width:0}
+.rw .rw-demo{position:relative;z-index:1;width:min(400px,100%);margin:-58% auto 0;background:var(--bg);border-color:var(--edge)}
+.rw .rw-demo h2{font-size:28px}
+.rw-demo .rw-ranking{margin:14px 0 4px}
+.rw-demo .rw-actions button{flex:1 1 auto;padding-inline:14px}
+.rw-demo .rw-note{margin:12px 0 0;font-size:13px}
+.rw-demo[data-moment=took] .rw-target{font-size:18px}
+@media(prefers-reduced-motion:no-preference){
+  .rw-demo h2 circle{animation:rw-drop .6s cubic-bezier(.16,1,.3,1) both}
+  .rw-demo[data-moment=start] h2 circle{animation:none}
+  .rw-demo .rw-ranking li{transition:background-color .3s}
+}
+
+/* Invitation */
+.rw-invite-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start;padding-top:28px}
+.rw-invitation h1{margin:12px 0}
+.rw .rw-invite-grid h1{font-size:clamp(40px,6vw,68px);letter-spacing:-.05em;line-height:1}
+.rw-invited-by{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}
+.rw-lede{font-size:18px;color:var(--muted);max-width:44ch;margin:0 0 18px}
+.rw .rw-players{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px}
+.rw .rw-players li{justify-content:flex-start;gap:0;border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-size:14px;font-weight:500}
+.rw .rw-players li.rw-seat-free{border-style:dashed;color:var(--muted);font-weight:400}
+.rw .rw-stakes{margin:12px 0 8px}
+.rw .rw-stakes li{display:block;border:0;padding:0;margin-bottom:8px}
+.rw .rw-stakes button{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--surface);color:var(--text);border-color:var(--line);padding:12px 16px;font-weight:400}
+.rw .rw-stakes button:hover:not(:disabled){background:var(--raised)}
+.rw .rw-stakes button[aria-pressed=true]{border-color:var(--text);background:var(--raised)}
+.rw-stakes button svg{flex:none}
+.rw-stakes strong{display:block;font-size:17px;letter-spacing:-.01em}
+.rw-stakes small{display:block;font-size:14px;color:var(--muted)}
+.rw .rw-joinform{margin-top:36px;border-top:1px solid var(--line);padding-top:8px}
+.rw .rw-joinform fieldset{margin-top:8px}
+.rw-invite-map{position:sticky;top:20px;min-width:0}
+
+/* Places the captain named themselves: markers in a strip along the top of the map. */
+.rw-ownplaces{position:absolute;inset:10px 10px auto;display:flex;flex-wrap:wrap;gap:6px;z-index:2}
+.rw .rw-ownpin{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:4px 12px 4px 4px;border-radius:99px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-size:13px;font-weight:600}
+.rw .rw-ownpin:hover:not(:disabled){background:var(--raised)}
+.rw .rw-ownpin[aria-pressed=true]{border-color:var(--text)}
+.rw-ownpin b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--club);color:#0d0f12;font-size:11px}
+.rw-ownpin span{font-size:13px}
+
+/* Changing places before the season */
+.rw .rw-editplaces{background:var(--surface);border:1px solid var(--line);border-radius:var(--R);padding:clamp(16px,2.4vw,26px);margin-top:20px;max-width:560px}
+.rw .rw-editplaces>button{width:auto}
+.rw-week .rw-lead-gap button.rw-link{font-size:16px;margin-left:4px;vertical-align:baseline;min-height:0}
+/* Phone overrides for the rules above; they must come after them. */
+@media(max-width:760px){
+  .rw .rw-demo{width:auto;margin-top:-50%}
+  .rw-invite-grid{grid-template-columns:minmax(0,1fr);padding-top:16px}
+  .rw-invite-map{position:static;order:-1}
+}

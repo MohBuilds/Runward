@@ -18,6 +18,9 @@ Next.js App Router with React and TypeScript, hosted on Vercel. Every backend se
 ## Rules
 2 to 4 players, 3 places, four weeks of 168 hours. The sole distance leader holds a place. Each place held when a week closes is 1 point.
 
+## Before a league starts
+An invite link opens a preview (`POST /api/play/join/preview`, token in the body) showing the league, its players and places. The captain can change the three places (`PUT /api/play/leagues/[id]/places`) until a second player joins and the season starts; after that they are fixed. Old `/play#join=…` links redirect to `/`.
+
 ## Identity
 A random token in an HTTP-only cookie (`wrh_session`) identifies one browser, so guests can play without an account. Signing in with Neon Auth (Google or email) links that browser to the account and moves its leagues there, so they appear on every device where you sign in. Invite links carry their token in the URL fragment, and only its hash is stored.
 

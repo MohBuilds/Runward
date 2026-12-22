@@ -8,12 +8,13 @@ import { api, ApiError, km, requestId, share } from "./client";
 import { InvitePanel } from "./invite-panel";
 import { watchLeague } from "./live";
 import { Mark } from "./mark";
+import { seatColours as colours } from "./seats";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
-import { cardState, gapLine, Ranking, type Row } from "./standings";
+import { PlaceEditor } from "./setup-form";
+import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
 import TurfMap from "./turf-map";
 
-const colours = ["#f45d1e", "#2f86ea", "#9b5de5", "#d19a00"];
 type Win = { place: string; passed: string[]; line?: string };
 const unheld = "var(--unheld)";
 type Entry = Board["entries"][number];
@@ -44,13 +45,14 @@ export default function LeagueBoard({ id }: { id: string }) {
   const [link, setLink] = useState("");
   const [win, setWin] = useState<Win | null>(null);
   const [focusOn, setFocusOn] = useState<{ target: string } | null>(null);
+  const [editingPlaces, setEditingPlaces] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const draft = useRef({ id: "", body: "" });
 
   const makeLink = useCallback(async (token: string) => {
     const session = await api<{ origin: string | null }>("/session", "POST", {});
-    return `${session.origin || location.origin}/play#join=${token}`;
+    return `${session.origin || location.origin}/#join=${token}`;
   }, []);
 
   const refresh = useCallback(async () => {
@@ -102,7 +104,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const colour = (member: string | null) => member ? colours[data.members.findIndex(m => m.id === member)] : unheld;
   const current = data.places[place];
   const rows = rowsFor(data, current);
-  const pins = data.places.filter(p => p.lat !== null && p.lon !== null).map(p => ({
+  const pins = data.places.map(p => ({
     idx: p.idx, label: p.label, lat: p.lat!, lon: p.lon!, colour: colour(p.holder), status: statusOf(data, p),
     initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
   }));
@@ -110,6 +112,11 @@ export default function LeagueBoard({ id }: { id: string }) {
     ? `${data.winners.map(who).join(" and ")} ${data.winners.length > 1 || data.winners[0] === me ? "take" : "takes"} the season`
     : "No winner this season";
   const deadline = season && new Date(season.endsAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  // The place you are closest to taking: open and tied places first, then the smallest gap.
+  const chances = data.places.map(p => ({ place: p, rows: rowsFor(data, p), need: shortfall(rowsFor(data, p), me) }))
+    .filter(c => c.need !== null).sort((a, b) => a.need! - b.need!);
+  const nearest = chances[0];
+  function goTo(idx: number) { setPlace(idx); setFocusOn({ target: "distance" }); }
   const outing = (entry: Entry) => data.entries.length - data.entries.findIndex(e => e.id === entry.id);
 
   async function act(work: () => Promise<unknown>) {
@@ -183,8 +190,13 @@ export default function LeagueBoard({ id }: { id: string }) {
     <div className="rw-week">
       <p className="rw-league-name">{data.name}</p>
       {phase === "active" ? <><p>Week {season!.week} of 4 · Closes {deadline}</p>
-        <h1>{current.holder ? `${who(current.holder)} ${current.holder === me ? "hold" : "holds"} ${current.label}` : `${current.label} · ${statusOf(data, current)}`}</h1>
-        <p className="rw-lead-gap">{gapLine(rows, me)}</p></> : <>
+        {nearest ? <>
+          <h1>{nearest.need ? <>More than {km(nearest.need)} km takes {nearest.place.label}</> : <>Any distance takes {nearest.place.label}</>}</h1>
+          <p className="rw-lead-gap">{situation(nearest.rows, me)}{nearest.place.idx !== place && <> <button type="button" className="rw-link" onClick={() => goTo(nearest.place.idx)}>Log it there</button></>}</p>
+        </> : <>
+          <h1>You hold all {data.places.length} places</h1>
+          <p className="rw-lead-gap">Friends can take them back until the week closes.</p>
+        </>}</> : <>
       <h1>{phase === "waiting" ? "Waiting for a friend" : winnerLine}</h1>
       <p>{phase === "waiting" ? "The four weeks start when your first friend joins." : "Final board and points below."}</p></>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
@@ -192,8 +204,14 @@ export default function LeagueBoard({ id }: { id: string }) {
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
 
     {phase === "waiting" && invite}
+    {data.canEditPlaces && (editingPlaces
+      ? <PlaceEditor current={data.places.map(p => p.label)} onCancel={() => setEditingPlaces(false)} onSave={async places => {
+          await api(`/leagues/${id}/places`, "PUT", { places });
+          await refresh(); setEditingPlaces(false); setNotice("Places saved.");
+        }}/>
+      : <p className="rw-note">Not the right places? <button type="button" className="rw-link" onClick={() => setEditingPlaces(true)}>Change them</button> until your first friend joins.</p>)}
 
-    <div className={pins.length ? "rw-board" : "rw-board rw-nomap"}>
+    <div className="rw-board">
       <section className="rw-place" data-state={cardState(rows, me)} aria-labelledby="place-name">
         <div className="rw-selector" role="group" aria-label="Places">{data.places.map(p => <button type="button" key={p.idx} aria-pressed={p.idx === place} onClick={() => setPlace(p.idx)}>
           <span><i style={{ background: colour(p.holder) }}/>{p.label}</span>
@@ -202,10 +220,10 @@ export default function LeagueBoard({ id }: { id: string }) {
         <h2 id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
         <p className="rw-status">{statusOf(data, current)}</p>
         <Ranking rows={rows} me={me}/>
-        
+        {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
         {phase === "active" && <form onSubmit={submit}>
           {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
-          <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "log-rule"} onChange={e => setDistance(e.target.value)}/></label>
+          <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "take-rule log-rule"} onChange={e => setDistance(e.target.value)}/></label>
           <div className="rw-actions">
             <button disabled={busy}>{busy ? "Saving…" : editing ? "Save change" : "Log distance"}</button>
             {editing && <button type="button" className="rw-secondary" onClick={cancelEdit}>Cancel</button>}
@@ -215,12 +233,10 @@ export default function LeagueBoard({ id }: { id: string }) {
         <p role="status" className="rw-notice">{notice}</p>
         <button type="button" className="rw-link" onClick={refresh}>Refresh standings</button>
       </section>
-      {pins.length > 0 && <div className="rw-mapside">
+      <div className="rw-mapside">
         <TurfMap pins={pins} selected={place} onSelect={setPlace}/>
-        {current.lat === null && <p className="rw-note">{current.label} has no map pin. It plays the same.</p>}
-      </div>}
+      </div>
     </div>
-    {pins.length === 0 && <p className="rw-note">Custom places have no map pins. They play the same.</p>}
 
     <ul className="rw-legend" aria-label="Players and places held">{data.members.map((m, i) => <li key={m.id}><i style={{ background: colours[i] }}/><span>{m.nickname}{m.id === me ? " (you)" : ""}</span><strong>holds {data.places.filter(p => p.holder === m.id).length}</strong></li>)}</ul>
 

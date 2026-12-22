@@ -77,13 +77,25 @@ export async function accountSession(userId: string, deviceToken: string | undef
   });
 }
 
+function placeLabels(places: unknown) {
+  if (!Array.isArray(places) || places.length !== 3) throw fail(400, "invalid", "Choose exactly three places.");
+  const labels = places.map(p => text(p, 40, "Place name"));
+  if (new Set(labels.map(l => l.toLowerCase())).size !== 3) throw fail(400, "invalid", "The three places must be different.");
+  return labels;
+}
+/** Built-in landmarks get their map position; a place the captain typed has none. */
+async function insertPlaces(db: Db, leagueId: string, labels: string[]) {
+  for (const [idx, label] of labels.entries()) {
+    const known = landmarks.find(l => l.label.toLowerCase() === label.toLowerCase());
+    await db.query("insert into places (league_id, idx, label, lat, lon) values ($1,$2,$3,$4,$5)", [leagueId, idx, known?.label ?? label, known?.lat ?? null, known?.lon ?? null]);
+  }
+}
+
 export async function createLeague(session: string, body: Record<string, unknown>, now: Date) {
   const requestId = key(body.requestId);
   const name = text(body.name, 48, "League name");
   const nickname = text(body.nickname, 24, "Nickname");
-  if (!Array.isArray(body.places) || body.places.length !== 3) throw fail(400, "invalid", "Choose exactly three places.");
-  const labels = body.places.map(p => text(p, 40, "Place name"));
-  if (new Set(labels.map(l => l.toLowerCase())).size !== 3) throw fail(400, "invalid", "The three places must be different.");
+  const labels = placeLabels(body.places);
   if (body.consent !== true) throw fail(400, "consent", "Please accept how your league data is used.");
 
   return transaction(async db => {
@@ -95,10 +107,7 @@ export async function createLeague(session: string, body: Record<string, unknown
       const existing = await db.query("select id from leagues where created_by = $1 and request_id = $2", [session, requestId]);
       return { id: existing.rows[0].id as string, invite: null };
     }
-    for (const [idx, label] of labels.entries()) {
-      const known = landmarks.find(l => l.label.toLowerCase() === label.toLowerCase());
-      await db.query("insert into places (league_id, idx, label, lat, lon) values ($1,$2,$3,$4,$5)", [id, idx, known?.label ?? label, known?.lat ?? null, known?.lon ?? null]);
-    }
+    await insertPlaces(db, id, labels);
     await db.query("insert into members (id, league_id, session_id, nickname, role, seat, consented_at) values ($1,$2,$3,$4,'captain',1,$5)",
       [randomUUID(), id, session, nickname, now]);
     const invite = secret();
@@ -153,6 +162,57 @@ export async function join(session: string, body: Record<string, unknown>, now: 
     const count = (await db.query("select count(*)::int as n from members where league_id = $1", [leagueId])).rows[0].n;
     if (count === 2) await db.query("insert into seasons (id, league_id, seq, starts_at) values ($1,$2,1,$3) on conflict (league_id, seq) do nothing", [randomUUID(), leagueId, now]);
     return { id: leagueId };
+  });
+}
+
+/**
+ * What an invitation shows before anyone joins: the league, who is in it and the three places,
+ * with this week's leaders once the season has started. Anyone holding the link may see this.
+ */
+export async function invitePreview(token: unknown, session: string | null, now: Date) {
+  return transaction(async db => {
+    const invite = typeof token === "string" ? (await db.query("select league_id from invites where token_hash = $1 and expires_at > $2", [digest(token), now])).rows[0] : null;
+    if (!invite) throw inviteClosed();
+    const leagueId = invite.league_id as string;
+    const league = (await db.query("select name from leagues where id = $1", [leagueId])).rows[0];
+    if (!league) throw inviteClosed();
+    const members = (await db.query("select id, nickname, role, seat, session_id from members where league_id = $1 order by seat", [leagueId])).rows as { id: string; nickname: string; role: string; seat: number; session_id: string | null }[];
+    const places = (await db.query("select idx, label, lat, lon from places where league_id = $1 order by idx", [leagueId])).rows as { idx: number; label: string; lat: number | null; lon: number | null }[];
+    const season = await latestSeason(db, leagueId);
+    const week = season ? weekAt(season.starts_at, now) : 0;
+    const scores = season && week <= WEEKS ? await scoresOf(db, season.id) : [];
+    const ids = members.map(m => m.id);
+    const seatOf = (id: string | null) => members.find(m => m.id === id)?.seat ?? null;
+    const blocked = await joinBlock(db, leagueId, now);
+    return {
+      name: league.name as string,
+      member: session ? members.some(m => m.session_id === session) ? leagueId : null : null,
+      captain: members.find(m => m.role === "captain")?.nickname ?? null,
+      players: members.map(m => ({ nickname: m.nickname, seat: m.seat })),
+      week: season && week <= WEEKS ? week : null,
+      joinBy: season ? weekEnd(season.starts_at, 1).toISOString() : null,
+      open: !blocked,
+      reason: blocked?.message ?? null,
+      places: places.map(p => {
+        const rows = ranking(scores, ids, p.idx, week);
+        const holder = holderOf(rows);
+        return { idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, holder: holder ? members.find(m => m.id === holder)!.nickname : null, seat: seatOf(holder), metres: rows[0]?.metres ?? 0 };
+      }),
+    };
+  }, true);
+}
+
+/** The captain may change the three places until a friend joins and the season starts. */
+export async function updatePlaces(session: string, leagueId: string, body: Record<string, unknown>, now: Date) {
+  const labels = placeLabels(body.places);
+  return transaction(async db => {
+    const me = await membership(db, leagueId, session);
+    await lockLeague(db, leagueId, now);
+    if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can change the places.");
+    if (await latestSeason(db, leagueId)) throw fail(409, "started", "The season has started, so the places are fixed.");
+    await db.query("delete from places where league_id = $1", [leagueId]);
+    await insertPlaces(db, leagueId, labels);
+    return { ok: true };
   });
 }
 
@@ -308,6 +368,7 @@ export async function board(session: string, leagueId: string, now: Date) {
       me: me.id,
       captain: me.role === "captain",
       canInvite: me.role === "captain" && !(await joinBlock(db, leagueId, now)),
+      canEditPlaces: me.role === "captain" && !season,
       season: season ? { seq: season.seq, week: shownWeek, endsAt: weekEnd(season.starts_at, shownWeek).toISOString() } : null,
       members: members.map(m => ({ id: m.id, nickname: m.nickname })),
       places: places.map(p => {

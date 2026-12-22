@@ -263,24 +263,33 @@ export function Globe({ globeConfig, data }: WorldProps) {
 }
 
 export function WebGLRendererConfig() {
-  const { gl, size } = useThree();
+  const { gl, size, camera } = useThree();
 
   useEffect(() => {
     gl.setPixelRatio(window.devicePixelRatio);
     gl.setSize(size.width, size.height);
     gl.setClearColor(0xffaaff, 0);
-  }, [size.width, size.height]); // the source ran once; a box that resizes (phones) needs it to follow
+    // The source fixes the camera at 1.2:1, which squeezes the sphere in a square box. Match the box.
+    if (camera instanceof PerspectiveCamera && size.height) {
+      camera.aspect = size.width / size.height;
+      camera.updateProjectionMatrix();
+    }
+  }, [size.width, size.height, camera]); // the source ran once; a box that resizes (phones) needs it to follow
 
   return null;
 }
 
 export function World(props: WorldProps) {
   const { globeConfig } = props;
-  const scene = new Scene();
-  scene.fog = new Fog(0xffffff, 400, 2000);
-  const camera = new PerspectiveCamera(50, aspect, 180, 1800);
-  // Without this the camera starts about 39 degrees north. A centred globe needs it level.
-  if (globeConfig.centre) camera.position.set(0, 0, cameraZ);
+  // Made once: a fresh camera on every render would undo the aspect fix in WebGLRendererConfig.
+  const [{ scene, camera }] = useState(() => {
+    const scene = new Scene();
+    scene.fog = new Fog(0xffffff, 400, 2000);
+    const camera = new PerspectiveCamera(50, aspect, 180, 1800);
+    // Without this the camera starts about 39 degrees north. A centred globe needs it level.
+    if (globeConfig.centre) camera.position.set(0, 0, cameraZ);
+    return { scene, camera };
+  });
   return (
     <Canvas scene={scene} camera={camera}>
       <WebGLRendererConfig />
