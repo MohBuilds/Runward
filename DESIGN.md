@@ -22,7 +22,7 @@ Geist, bundled with the build through `next/font`. Headlines are 700 with tight 
 Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the glow on a map pin. Controls are at least 44px tall.
 
 ## Signature pieces
-- **Globe** (`src/components/ui/globe.tsx`, Aceternity UI, set up in `src/app/play/hero-globe.tsx`): an obsidian globe in both themes, centred on Lagos, Nigeria lit orange, lines running from Lagos to other cities in player colours. Home only. Lines and ripples stop under reduced motion. `/globe` shows the original demo.
+- **Globe** (`src/components/ui/globe.tsx`, Aceternity UI, set up in `src/app/play/hero-globe.tsx`): an obsidian globe in both themes, centred on Lagos, Nigeria lit orange, lines running from Lagos to other cities in player colours. Home only. Lines and ripples stop under reduced motion.
 - **Map:** our own drawing of central Lagos (lagoon, main roads, bridges) from OpenStreetMap data, pins in holder colour, "?" when unheld. Keep the attribution.
 - **Takeover:** the dot drops into the mark. The only celebratory motion.
 - **Share picture** (`share-card.ts`): 1080×1080, mark, holder, place.

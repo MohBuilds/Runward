@@ -1,4 +1,14 @@
-import PlayPage from "./play/page";
+import type { Metadata } from "next";
+import Home from "./play/home";
+import { appName, markPath } from "./play/identity";
 
-export { metadata } from "./play/page";
-export default PlayPage;
+export const metadata: Metadata = {
+  title: appName,
+  description: "Walk or run with friends and take over places. Every kilometre counts equally.",
+  icons: { icon: markPath },
+  openGraph: { title: appName, description: "Three places. Four weeks. Walk or run to hold them." },
+};
+
+export default function HomePage() {
+  return <Home />;
+}
