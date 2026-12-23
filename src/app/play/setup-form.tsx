@@ -8,9 +8,9 @@ import RealMap from "./real-map";
 
 const authClient = createAuthClient();
 
-export type Draft = { name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; consent: boolean };
+export type Draft = { name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
 const fromLandmark = (l: (typeof landmarks)[number]): PlaceInput => ({ label: l.label, lat: l.lat, lon: l.lon, radius: l.radius });
-export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], consent: false });
+export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
 
 type Field = "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
 type Problem = { field: Field; message: string };
@@ -226,6 +226,12 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       <legend>Three public places</legend>
       <p className="rw-note">Your group contests these three all season. GPS distance counts inside the area around each one. You can change them until your first friend joins. Use public spots, never a home.</p>
       <PlacePicker places={draft.places} custom={draft.custom} onChange={setPlace} invalid={invalid} message={message}/>
+    </fieldset>}
+
+    {!joining && <fieldset>
+      <legend>How distance counts</legend>
+      <label className="rw-check"><input type="checkbox" name="gpsOnly" checked={draft.gpsOnly} onChange={e => set({ gpsOnly: e.target.checked })}/><span>GPS only: typed distance does not count</span></label>
+      <p className="rw-note">{draft.gpsOnly ? "Every player has to walk or run with this app open. Fixed once the league is created." : "Players can type a distance when GPS is not possible. It counts, marked as typed."}</p>
     </fieldset>}
 
     <div className="rw-terms">

@@ -37,7 +37,7 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 
 ## Status
 
-A pilot for friends, live on Vercel. Players track outings with GPS in the browser (screen on), or type a distance, which is marked unverified. Push alerts tell players when a place is taken and when a week is about to close. Guests can play, and signing in keeps leagues across devices.
+A pilot for friends, live on Vercel. Players track outings with GPS in the browser (screen on), or type a distance, which is marked unverified (a captain can make a league GPS only). Push alerts tell players when a place is taken and when a week is about to close. Guests can play, and signing in keeps leagues across devices.
 
 ## Licence
 

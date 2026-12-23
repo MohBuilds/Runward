@@ -127,6 +127,13 @@ async function insertPlaces(db: Db, leagueId: string, places: PlaceInput[]) {
     await db.query("insert into places (league_id, idx, label, lat, lon, radius_m) values ($1,$2,$3,$4,$5,$6)",
       [leagueId, idx, p.label, p.lat, p.lon, p.lat === null ? null : p.radius]);
 }
+/** A GPS-only league needs every place pinned, or a place could never be played. */
+function needPins(places: PlaceInput[]) {
+  const loose = places.find(p => p.lat === null);
+  if (loose) throw fail(400, "invalid", `Pin ${loose.label} on the map: in a GPS-only league every place needs a pin.`);
+}
+const gpsOnlyLeague = async (db: Db, leagueId: string) =>
+  (await db.query("select gps_only from leagues where id = $1", [leagueId])).rows[0]?.gps_only === true;
 type PlaceRow = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null };
 const placesOf = async (db: Db, leagueId: string) =>
   (await db.query("select idx, label, lat, lon, radius_m as radius from places where league_id = $1 order by idx", [leagueId])).rows as PlaceRow[];
@@ -136,13 +143,15 @@ export async function createLeague(session: string, body: Record<string, unknown
   const name = text(body.name, 48, "League name");
   const nickname = text(body.nickname, 24, "Nickname");
   const labels = parsePlaces(body.places);
+  const gpsOnly = body.gpsOnly === true;
+  if (gpsOnly) needPins(labels);
   if (body.consent !== true) throw fail(400, "consent", "Please accept how your league data is used.");
 
   return transaction(async db => {
     const id = randomUUID();
     const inserted = await db.query(
-      "insert into leagues (id, name, created_by, request_id, created_at, last_action_at) values ($1,$2,$3,$4,$5,$5) on conflict (created_by, request_id) do nothing",
-      [id, name, session, requestId, now]);
+      "insert into leagues (id, name, created_by, request_id, created_at, last_action_at, gps_only) values ($1,$2,$3,$4,$5,$5,$6) on conflict (created_by, request_id) do nothing",
+      [id, name, session, requestId, now, gpsOnly]);
     if (!inserted.rowCount) {
       const existing = await db.query("select id from leagues where created_by = $1 and request_id = $2", [session, requestId]);
       return { id: existing.rows[0].id as string, invite: null };
@@ -230,7 +239,7 @@ export async function invitePreview(token: unknown, session: string | null, now:
     const invite = typeof token === "string" ? (await db.query("select league_id from invites where token_hash = $1 and expires_at > $2", [digest(token), now])).rows[0] : null;
     if (!invite) throw inviteClosed();
     const leagueId = invite.league_id as string;
-    const league = (await db.query("select name from leagues where id = $1", [leagueId])).rows[0];
+    const league = (await db.query("select name, gps_only from leagues where id = $1", [leagueId])).rows[0];
     if (!league) throw inviteClosed();
     const members = (await db.query("select id, nickname, role, seat, session_id from members where league_id = $1 order by seat", [leagueId])).rows as { id: string; nickname: string; role: string; seat: number; session_id: string | null }[];
     const places = await placesOf(db, leagueId);
@@ -243,6 +252,7 @@ export async function invitePreview(token: unknown, session: string | null, now:
     const blocked = await joinBlock(db, leagueId, now);
     return {
       name: league.name as string,
+      gpsOnly: league.gps_only as boolean,
       member: session ? members.some(m => m.session_id === session) ? leagueId : null : null,
       captain: members.find(m => m.role === "captain")?.nickname ?? null,
       players: members.map(m => ({ nickname: m.nickname, seat: m.seat })),
@@ -267,6 +277,7 @@ export async function updatePlaces(session: string, leagueId: string, body: Reco
     await lockLeague(db, leagueId, now);
     if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can change the places.");
     if (await latestSeason(db, leagueId)) throw fail(409, "started", "The season has started, so the places are fixed.");
+    if (await gpsOnlyLeague(db, leagueId)) needPins(labels);
     // Head-start distance belongs to the old places, so it goes with them (entries cascade from places).
     await db.query("delete from places where league_id = $1", [leagueId]);
     await insertPlaces(db, leagueId, labels);
@@ -371,6 +382,7 @@ export async function addEntry(session: string, leagueId: string, body: Record<s
       if (earlier.original !== original) throw fail(409, "conflict", "That submission was already saved with different details.");
       return { replayed: true, passed: [] as string[], took: false, alerts: [] as Alert[] };
     }
+    if (await gpsOnlyLeague(db, leagueId)) throw fail(409, "gps_only", "This league counts GPS outings only. Start a GPS outing instead.");
     const { season, week } = await openWeek(db, leagueId, body, now);
     const { takeovers, alerts } = await credit(db, leagueId, me, season, week, [{ place, metres, verified: false, track: null, submissionId }], original, now);
     return { replayed: false, passed: takeovers[0]?.passed ?? [], took: takeovers.length > 0, alerts };
@@ -478,7 +490,7 @@ export async function myLeagues(session: string) {
 export async function board(session: string, leagueId: string, now: Date) {
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
-    const league = (await db.query("select id, name from leagues where id = $1", [leagueId])).rows[0];
+    const league = (await db.query("select id, name, gps_only from leagues where id = $1", [leagueId])).rows[0];
     const places = await placesOf(db, leagueId);
     const members = await membersOf(db, leagueId);
     const ids = members.map(m => m.id);
@@ -505,6 +517,7 @@ export async function board(session: string, leagueId: string, now: Date) {
     return {
       id: league.id as string,
       name: league.name as string,
+      gpsOnly: league.gps_only as boolean,
       phase,
       me: me.id,
       captain: me.role === "captain",
