@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { km } from "./client";
+import { km, track } from "./client";
 import { Mark } from "./mark";
 import { seatColours } from "./seats";
 import { cardState, nextStep, Ranking, situation, type Row } from "./standings";
@@ -23,6 +23,7 @@ export function HeroDemo() {
   const dot = holder === "you" ? seatColours[0] : holder === "friend" ? seatColours[1] : "var(--unheld)";
 
   function log(who: "you" | "friend", add: number) {
+    if (moment === "start") track("demo_played");
     const next = { ...metres, [who]: metres[who] + add };
     setMetres(next);
     const took = next.you > next.friend && metres.you <= metres.friend;

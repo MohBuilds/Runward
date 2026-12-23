@@ -1,15 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { isLocalOnly, share } from "./client";
+import { isLocalOnly, share, track } from "./client";
 
-export function InvitePanel({ title, note, link, message, busy, onNewLink }: {
-  title: string; note: string; link: string; message: string; busy: boolean; onNewLink: () => void;
+export function InvitePanel({ league, title, note, link, message, busy, onNewLink }: {
+  league: string; title: string; note: string; link: string; message: string; busy: boolean; onNewLink: () => void;
 }) {
   const [copied, setCopied] = useState("");
   const field = useRef<HTMLInputElement>(null);
 
   async function copy() {
+    track("invite_copied", league);
     try { await navigator.clipboard.writeText(link); setCopied("Link copied."); return; }
     catch {}
     // The clipboard API needs HTTPS; this fallback also works on a same-Wi-Fi test.
@@ -23,7 +24,7 @@ export function InvitePanel({ title, note, link, message, busy, onNewLink }: {
     {link ? <>
       {isLocalOnly(link) && <p className="rw-target">This link only works on this computer. Open the app through its network or public address to invite a phone.</p>}
       <div className="rw-actions">
-        <button type="button" onClick={() => share(message)}>Share invite</button>
+        <button type="button" onClick={() => { track("invite_shared", league); share(message); }}>Share invite</button>
         <button type="button" className="rw-secondary" onClick={copy}>Copy link</button>
       </div>
       <input ref={field} readOnly value={link} aria-label="Invite link" onFocus={e => e.target.select()}/>

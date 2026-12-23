@@ -21,6 +21,12 @@ Next.js App Router with React and TypeScript, hosted on Vercel. Every backend se
 ## Before a league starts
 An invite link opens a preview (`POST /api/play/join/preview`, token in the body) showing the league, its players and places. The captain can change the three places (`PUT /api/play/leagues/[id]/places`) until a second player joins and the season starts; after that they are fixed. Old `/play#join=…` links redirect to `/`.
 
+## Head start
+While a captain waits for a friend they can log distance. Those entries have no season (`season_id` is null); when the second player joins and season 1 starts, they move into week 1. The invite preview shows them, so the friend sees what they have to beat. Changing the places clears them.
+
+## Event counts
+`events` holds one row per product moment (visitor, league created, friend joined, outing logged, takeover, shares and so on) with random IDs only. The server records most of them where they happen; the browser reports taps the server cannot see through `POST /api/play/events`, limited to a fixed list of names. `npm run stats` prints the funnel and week-2 return; the nightly report includes the last 28 days. Erasing your data removes your events; cleanup drops them after 400 days.
+
 ## Identity
 A random token in an HTTP-only cookie (`wrh_session`) identifies one browser, so guests can play without an account. Signing in with Neon Auth (Google or email) links that browser to the account and moves its leagues there, so they appear on every device where you sign in. Invite links carry their token in the URL fragment, and only its hash is stored.
 

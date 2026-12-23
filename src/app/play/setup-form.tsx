@@ -58,8 +58,8 @@ function PlacePicker({ places, custom, onChange, invalid, message }: {
 }
 
 /** Change the places before the season starts. Opens with the league's current three. */
-export function PlaceEditor({ current, onSave, onCancel }: {
-  current: string[]; onSave: (places: string[]) => Promise<void>; onCancel: () => void;
+export function PlaceEditor({ current, clearsHeadStart, onSave, onCancel }: {
+  current: string[]; clearsHeadStart?: boolean; onSave: (places: string[]) => Promise<void>; onCancel: () => void;
 }) {
   const [places, setPlaces] = useState(current);
   const [custom, setCustom] = useState(() => current.map(p => !landmarks.some(l => l.label === p)));
@@ -84,7 +84,7 @@ export function PlaceEditor({ current, onSave, onCancel }: {
 
   return <form ref={form} className="rw-editplaces" onSubmit={submit} noValidate aria-labelledby="edit-places-title">
     <h2 id="edit-places-title">Change your places</h2>
-    <p className="rw-note">Fixed once your first friend joins.</p>
+    <p className="rw-note">Fixed once your first friend joins.{clearsHeadStart && " Saving new places clears your head-start distance."}</p>
     <PlacePicker places={places} custom={custom} invalid={invalid} message={message} onChange={(i, value, own) => {
       setPlaces(places.map((p, j) => j === i ? value : p)); setCustom(custom.map((c, j) => j === i ? own : c)); setProblem(null);
     }}/>

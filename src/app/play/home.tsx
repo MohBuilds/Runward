@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, requestId } from "./client";
+import { api, requestId, track } from "./client";
 import { HeroDemo } from "./hero-demo";
 import { HeroGlobe } from "./hero-globe";
 import { InviteView } from "./invite-view";
@@ -95,7 +95,7 @@ export default function Home() {
         <div>
           <h1>Who runs<br/>here<span>?</span></h1>
           <p>Pick three places with friends. Whoever walks or runs the most at a place this week holds it. Try taking one.</p>
-          <button type="button" onClick={() => setStarting(true)}>Start a league</button>
+          <button type="button" onClick={() => { track("start_clicked"); setStarting(true); }}>Start a league</button>
           <p className="rw-note">2–4 players · 4 weeks · Every kilometre counts equally</p>
         </div>
         <div className="rw-stage">
@@ -111,7 +111,7 @@ export default function Home() {
       <section className="rw-close">
         <h2>Who would you play with?</h2>
         <p>Start in your browser and invite your group with one link.</p>
-        <button type="button" onClick={() => { setStarting(true); scrollTo(0, 0); }}>Start a league</button>
+        <button type="button" onClick={() => { track("start_clicked"); setStarting(true); scrollTo(0, 0); }}>Start a league</button>
       </section>
     </>}
   </Shell>;

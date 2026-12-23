@@ -62,7 +62,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
       <p className="rw-lede">{preview.open
         ? preview.week
           ? `Week ${preview.week} of 4 is under way. Join before ${day(preview.joinBy!)} to play this season.`
-          : "Three places, four weeks. The first week starts the moment you join."
+          : preview.places.some(p => p.holder) ? `${preview.captain ?? "Your captain"} already has a head start. Three places, four weeks: the first week starts the moment you join.` : "Three places, four weeks. The first week starts the moment you join."
         : preview.reason}</p>
 
       <ul className="rw-players" aria-label="Players">
@@ -74,7 +74,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
       <ol className="rw-stakes">{preview.places.map(p => <li key={p.idx} data-selected={p.idx === selected || undefined}>
         <button type="button" aria-pressed={p.idx === selected} onClick={() => setSelected(p.idx)}>
           <Mark size={30} dot={seatColour(p.seat)}/>
-          <span><strong>{p.label}</strong><small>{p.holder ? `${p.holder} holds it · ${km(p.metres)} km this week` : preview.week ? "Nobody holds it yet" : "Up for grabs"}</small></span>
+          <span><strong>{p.label}</strong><small>{p.holder ? `${p.holder} holds it · ${km(p.metres)} km ${preview.week ? "this week" : "head start"}` : preview.week ? "Nobody holds it yet" : "Up for grabs"}</small></span>
         </button>
       </li>)}</ol>
 

@@ -37,6 +37,28 @@ function key(value: unknown) {
   return value;
 }
 
+/** Events the browser may report. Everything else is recorded by the server where it happens. */
+export const clientEvents = ["start_clicked", "demo_played", "invite_shared", "invite_copied", "picture_shared", "recap_shared"] as const;
+type EventName = "visitor" | "league_created" | "player_joined" | "season_started" | "outing_logged" | "head_start_logged"
+  | "takeover" | "season_renewed" | (typeof clientEvents)[number];
+
+/** Record one product event. Only random IDs and a week number: nothing a player typed. */
+export async function track(db: Db, name: EventName, now: Date, ids: { league?: string | null; member?: string | null; week?: number | null } = {}) {
+  await db.query("insert into events (name, league_id, member_id, week, at) values ($1,$2,$3,$4,$5)",
+    [name, ids.league ?? null, ids.member ?? null, ids.week ?? null, now]);
+}
+
+/** A browser-reported event, attributed to this session's seat when it names one of its leagues. */
+export async function trackFromClient(session: string, body: Record<string, unknown>, now: Date) {
+  const name = clientEvents.find(e => e === body.name);
+  if (!name) throw fail(400, "invalid", "Unknown event.");
+  return transaction(async db => {
+    const seat = isId(body.league) ? (await db.query("select id from members where league_id = $1 and session_id = $2", [body.league, session])).rows[0] : null;
+    await track(db, name, now, { league: seat ? body.league as string : null, member: seat?.id ?? null });
+    return { ok: true };
+  });
+}
+
 export async function rateLimit(bucket: string, max: number, now: Date) {
   const window = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
   const hits = await transaction(async db => (await db.query(
@@ -47,8 +69,11 @@ export async function rateLimit(bucket: string, max: number, now: Date) {
 
 export async function createSession(now: Date) {
   const token = secret();
-  await transaction(db => db.query("insert into sessions (id, token_hash, expires_at) values ($1, $2, $3)",
-    [randomUUID(), digest(token), new Date(now.getTime() + SESSION_DAYS * DAY)]));
+  await transaction(async db => {
+    await db.query("insert into sessions (id, token_hash, expires_at) values ($1, $2, $3)",
+      [randomUUID(), digest(token), new Date(now.getTime() + SESSION_DAYS * DAY)]);
+    await track(db, "visitor", now);
+  });
   return token;
 }
 
@@ -108,8 +133,10 @@ export async function createLeague(session: string, body: Record<string, unknown
       return { id: existing.rows[0].id as string, invite: null };
     }
     await insertPlaces(db, id, labels);
+    const captain = randomUUID();
     await db.query("insert into members (id, league_id, session_id, nickname, role, seat, consented_at) values ($1,$2,$3,$4,'captain',1,$5)",
-      [randomUUID(), id, session, nickname, now]);
+      [captain, id, session, nickname, now]);
+    await track(db, "league_created", now, { league: id, member: captain });
     const invite = secret();
     await db.query("insert into invites (league_id, token_hash, expires_at) values ($1,$2,$3)", [id, digest(invite), new Date(now.getTime() + 14 * DAY)]);
     return { id, invite };
@@ -156,11 +183,21 @@ export async function join(session: string, body: Record<string, unknown>, now: 
     if (body.consent !== true) throw fail(400, "consent", "Please accept how your league data is used.");
     const taken = await db.query("select 1 from members where league_id = $1 and lower(nickname) = lower($2)", [leagueId, nickname]);
     if (taken.rowCount) throw fail(409, "nickname_taken", "Someone in this league already uses that nickname.");
+    const member = randomUUID();
     await db.query(`insert into members (id, league_id, session_id, nickname, role, seat, consented_at)
       select $1,$2,$3,$4,'player', min(s),$5 from generate_series(1,4) s where s not in (select seat from members where league_id = $2)`,
-      [randomUUID(), leagueId, session, nickname, now]);
+      [member, leagueId, session, nickname, now]);
+    await track(db, "player_joined", now, { league: leagueId, member });
     const count = (await db.query("select count(*)::int as n from members where league_id = $1", [leagueId])).rows[0].n;
-    if (count === 2) await db.query("insert into seasons (id, league_id, seq, starts_at) values ($1,$2,1,$3) on conflict (league_id, seq) do nothing", [randomUUID(), leagueId, now]);
+    if (count === 2) {
+      const season = randomUUID();
+      const started = await db.query("insert into seasons (id, league_id, seq, starts_at) values ($1,$2,1,$3) on conflict (league_id, seq) do nothing", [season, leagueId, now]);
+      if (started.rowCount) {
+        // The captain's head start becomes their week 1 distance.
+        await db.query("update entries set season_id = $1, week = 1 where league_id = $2 and season_id is null", [season, leagueId]);
+        await track(db, "season_started", now, { league: leagueId, week: 1 });
+      }
+    }
     return { id: leagueId };
   });
 }
@@ -179,8 +216,9 @@ export async function invitePreview(token: unknown, session: string | null, now:
     const members = (await db.query("select id, nickname, role, seat, session_id from members where league_id = $1 order by seat", [leagueId])).rows as { id: string; nickname: string; role: string; seat: number; session_id: string | null }[];
     const places = (await db.query("select idx, label, lat, lon from places where league_id = $1 order by idx", [leagueId])).rows as { idx: number; label: string; lat: number | null; lon: number | null }[];
     const season = await latestSeason(db, leagueId);
-    const week = season ? weekAt(season.starts_at, now) : 0;
-    const scores = season && week <= WEEKS ? await scoresOf(db, season.id) : [];
+    // Before the season, the captain's head start is what the friend is invited to beat.
+    const week = season ? weekAt(season.starts_at, now) : 1;
+    const scores = !season ? await headStartOf(db, leagueId) : week <= WEEKS ? await scoresOf(db, season.id) : [];
     const ids = members.map(m => m.id);
     const seatOf = (id: string | null) => members.find(m => m.id === id)?.seat ?? null;
     const blocked = await joinBlock(db, leagueId, now);
@@ -210,6 +248,7 @@ export async function updatePlaces(session: string, leagueId: string, body: Reco
     await lockLeague(db, leagueId, now);
     if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can change the places.");
     if (await latestSeason(db, leagueId)) throw fail(409, "started", "The season has started, so the places are fixed.");
+    // Head-start distance belongs to the old places, so it goes with them (entries cascade from places).
     await db.query("delete from places where league_id = $1", [leagueId]);
     await insertPlaces(db, leagueId, labels);
     return { ok: true };
@@ -233,13 +272,23 @@ export async function rotateInvite(session: string, leagueId: string, now: Date)
 
 const scoresOf = async (db: Db, seasonId: string): Promise<Score[]> =>
   (await db.query("select member_id as member, place_idx as place, week, metres from entries where season_id = $1 and deleted_at is null", [seasonId])).rows;
+/** The captain's distance from before the season, counted as week 1. */
+const headStartOf = async (db: Db, leagueId: string): Promise<Score[]> =>
+  (await db.query("select member_id as member, place_idx as place, 1 as week, metres from entries where league_id = $1 and season_id is null and deleted_at is null", [leagueId])).rows;
 const membersOf = async (db: Db, leagueId: string) =>
   (await db.query("select id, nickname from members where league_id = $1 order by seat", [leagueId])).rows as { id: string; nickname: string }[];
 
-/** The open week, provided the draft was written for it. No backdating. */
+/**
+ * The open week, provided the draft was written for it. No backdating.
+ * Before the season starts the draft names season 0, week 1: a head start, with no season row yet.
+ */
 async function openWeek(db: Db, leagueId: string, body: Record<string, unknown>, now: Date) {
   const season = await latestSeason(db, leagueId);
-  if (!season) throw fail(409, "waiting", "The season starts when a second player joins.");
+  if (!season) {
+    if (body.season !== 0 || body.week !== 1) throw fail(409, "conflict", "Refresh and try again.");
+    return { season: null, week: 1 };
+  }
+  if (body.season === 0) throw fail(409, "week_over", "Your friend just joined, so week 1 has begun. Check the board, then log again.");
   const week = weekAt(season.starts_at, now);
   if (week > WEEKS || body.season !== season.seq || body.week !== week) throw fail(409, "week_over", "That week has closed. Check the new board before adding distance.");
   return { season, week };
@@ -263,13 +312,18 @@ export async function addEntry(session: string, leagueId: string, body: Record<s
     const { season, week } = await openWeek(db, leagueId, body, now);
     const members = await membersOf(db, leagueId);
     const ids = members.map(m => m.id);
-    const before = ranking(await scoresOf(db, season.id), ids, place, week);
+    const scores = () => season ? scoresOf(db, season.id) : headStartOf(db, leagueId);
+    const before = ranking(await scores(), ids, place, week);
     await db.query(`insert into entries (id, league_id, season_id, week, member_id, place_idx, metres, submission_id, original, created_at)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [randomUUID(), leagueId, season.id, week, me.id, place, metres, submissionId, original, now]);
-    const after = ranking(await scoresOf(db, season.id), ids, place, week);
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [randomUUID(), leagueId, season?.id ?? null, week, me.id, place, metres, submissionId, original, now]);
+    const after = ranking(await scores(), ids, place, week);
     const total = (rows: typeof before, id: string) => rows.find(r => r.member === id)!.metres;
     const passed = members.filter(m => m.id !== me.id && total(before, m.id) > 0 && total(before, m.id) >= total(before, me.id) && total(after, me.id) > total(after, m.id));
-    return { replayed: false, passed: passed.map(m => m.nickname), took: holderOf(after) === me.id && holderOf(before) !== me.id };
+    // Alone before the season there is nobody to take a place from, so no takeover moment.
+    const took = !!season && holderOf(after) === me.id && holderOf(before) !== me.id;
+    await track(db, season ? "outing_logged" : "head_start_logged", now, { league: leagueId, member: me.id, week: season ? week : null });
+    if (took) await track(db, "takeover", now, { league: leagueId, member: me.id, week });
+    return { replayed: false, passed: passed.map(m => m.nickname), took };
   });
 }
 
@@ -284,7 +338,7 @@ export async function changeEntry(session: string, leagueId: string, entryId: st
     const entry = isId(entryId) ? (await db.query("select season_id, week, version from entries where id = $1 and league_id = $2 and member_id = $3 and deleted_at is null", [entryId, leagueId, me.id])).rows[0] : null;
     if (!entry) throw fail(404, "unavailable", "That entry is not yours or no longer exists.");
     const { season, week } = await openWeek(db, leagueId, body, now);
-    if (entry.season_id !== season.id || entry.week !== week) throw fail(409, "week_over", "Closed weeks cannot be edited.");
+    if (entry.season_id !== (season?.id ?? null) || entry.week !== week) throw fail(409, "week_over", "Closed weeks cannot be edited.");
     if (entry.version !== body.version) throw fail(409, "conflict", "This entry changed on another screen. Refresh and try again.");
     if (remove) await db.query("update entries set deleted_at = $2, version = version + 1 where id = $1", [entryId, now]);
     else await db.query("update entries set metres = $2, place_idx = $3, version = version + 1 where id = $1", [entryId, metres, body.place]);
@@ -305,6 +359,7 @@ export async function renewSeason(session: string, leagueId: string, body: Recor
     }
     if (weekAt(season.starts_at, now) <= WEEKS) throw fail(409, "active", "This season is still running.");
     await db.query("insert into seasons (id, league_id, seq, starts_at) values ($1,$2,$3,$4)", [randomUUID(), leagueId, season.seq + 1, now]);
+    await track(db, "season_renewed", now, { league: leagueId, week: 1 });
     return { season: season.seq + 1 };
   });
 }
@@ -325,6 +380,7 @@ export async function eraseMe(session: string, leagueId: string, now: Date) {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);
     await db.query("delete from entries where member_id = $1", [me.id]);
+    await db.query("delete from events where member_id = $1", [me.id]);
     await db.query("update members set session_id = null, role = 'player', nickname = 'Former player ' || seat where id = $1", [me.id]);
     const left = await db.query("select id, role from members where league_id = $1 and session_id is not null order by seat", [leagueId]);
     if (!left.rowCount) await db.query("delete from leagues where id = $1", [leagueId]);
@@ -349,8 +405,8 @@ export async function board(session: string, leagueId: string, now: Date) {
     const season = seasons[0];
     const week = season ? weekAt(season.starts_at, now) : 0;
     const phase = !season ? "waiting" as const : week > WEEKS ? "finished" as const : "active" as const;
-    const scores = season ? await scoresOf(db, season.id) : [];
-    // While active this is the open week; once finished it shows week four's final board.
+    const scores = season ? await scoresOf(db, season.id) : await headStartOf(db, leagueId);
+    // While active this is the open week; once finished it shows week four's final board; while waiting, the head start.
     const shownWeek = Math.min(Math.max(week, 1), WEEKS);
     const results = seasonTable(scores, ids, places.length, season ? Math.min(week - 1, WEEKS) : 0);
     const history = [];
@@ -358,9 +414,13 @@ export async function board(session: string, leagueId: string, now: Date) {
       const r = seasonTable(await scoresOf(db, past.id), ids, places.length, WEEKS);
       history.push({ seq: past.seq, table: r.table, winners: r.winners });
     }
+    type Mine = { id: string; place: number; metres: number; version: number }[];
     const entries = phase === "active" ? (await db.query(
       "select id, place_idx as place, metres, version from entries where season_id = $1 and member_id = $2 and week = $3 and deleted_at is null order by created_at desc",
-      [season.id, me.id, week])).rows as { id: string; place: number; metres: number; version: number }[] : [];
+      [season.id, me.id, week])).rows as Mine
+      : phase === "waiting" ? (await db.query(
+        "select id, place_idx as place, metres, version from entries where league_id = $1 and season_id is null and member_id = $2 and deleted_at is null order by created_at desc",
+        [leagueId, me.id])).rows as Mine : [];
     return {
       id: league.id as string,
       name: league.name as string,
@@ -390,5 +450,30 @@ export async function cleanup(now: Date) {
     leagues: (await db.query("delete from leagues where last_action_at < $1", [new Date(now.getTime() - RETENTION_DAYS * DAY)])).rowCount,
     sessions: (await db.query("delete from sessions where expires_at < $1", [now])).rowCount,
     limits: (await db.query("delete from rate_limits where window_start < $1", [new Date(now.getTime() - DAY)])).rowCount,
+    events: (await db.query("delete from events where at < $1", [new Date(now.getTime() - 400 * DAY)])).rowCount,
   }));
+}
+
+/**
+ * The funnel, counted from events since `since`: visitors → leagues → a friend joins → logging → week 2 return.
+ * Retention counts players who logged in week 1 of a season and came back to log in week 2.
+ */
+export async function stats(since: Date) {
+  return transaction(async db => {
+    const counts = Object.fromEntries((await db.query(
+      "select name, count(*)::int as n from events where at >= $1 group by name order by name", [since])).rows.map(r => [r.name, r.n]));
+    const funnel = (await db.query(`
+      with created as (select distinct league_id from events where name = 'league_created' and at >= $1)
+      select (select count(*) from created)::int as leagues_created,
+        (select count(distinct e.league_id) from events e join created c using (league_id) where e.name = 'head_start_logged')::int as captains_logged_head_start,
+        (select count(distinct e.league_id) from events e join created c using (league_id) where e.name = 'season_started')::int as leagues_with_a_friend,
+        (select count(distinct e.league_id) from events e join created c using (league_id) where e.name = 'outing_logged' and e.week = 2)::int as leagues_active_in_week_2`,
+      [since])).rows[0];
+    const retention = (await db.query(`
+      with weeks as (select member_id, league_id, week from events where name = 'outing_logged' and at >= $1 group by 1, 2, 3)
+      select count(*) filter (where week = 1)::int as players_logged_week_1,
+        count(*) filter (where week = 2 and exists (select 1 from weeks w where w.member_id = weeks.member_id and w.league_id = weeks.league_id and w.week = 1))::int as came_back_week_2
+      from weeks`, [since])).rows[0];
+    return { since: since.toISOString(), funnel, retention, counts };
+  }, true);
 }

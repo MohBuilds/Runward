@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "@/server/league/service";
-import { api, ApiError, km, requestId, share } from "./client";
+import { api, ApiError, km, requestId, share, track } from "./client";
 import { InvitePanel } from "./invite-panel";
 import { watchLeague } from "./live";
 import { Mark } from "./mark";
@@ -99,6 +99,8 @@ export default function LeagueBoard({ id }: { id: string }) {
   </Shell>;
 
   const { season, phase, me } = data;
+  // Which week a draft is written for. Before the season it is a head start: season 0, week 1.
+  const openWeek = season && phase === "active" ? { season: season.seq, week: season.week } : { season: 0, week: 1 };
   const nickname = (member: string) => data.members.find(m => m.id === member)?.nickname ?? "Former player";
   const who = (member: string) => member === me ? "You" : nickname(member);
   const colour = (member: string | null) => member ? colours[data.members.findIndex(m => m.id === member)] : unheld;
@@ -140,9 +142,9 @@ export default function LeagueBoard({ id }: { id: string }) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!season) return;
+    if (phase === "finished") return;
     const value = distance.trim().replace(",", ".");
-    const base = { season: season.seq, week: season.week, place, km: value };
+    const base = { ...openWeek, place, km: value };
     const edited = editing;
     let result: { passed: string[]; took: boolean } | undefined;
     const board = await act(async () => {
@@ -178,13 +180,18 @@ export default function LeagueBoard({ id }: { id: string }) {
   }
 
   const leader = current.holder && current.holder !== me ? current.ranking[0] : null;
-  const inviteText = leader
+  // Waiting: dare the friend with the captain's biggest head start.
+  const best = phase === "waiting" ? data.places.map(p => ({ p, metres: p.ranking.find(r => r.member === me)?.metres ?? 0 })).sort((a, b) => b.metres - a.metres)[0] : null;
+  const inviteText = best?.metres
+    ? `I’ve already got ${km(best.metres)} km at ${best.p.label}. Join ${data.name} on Who Runs Here and try to take it off me. Walk or run, every km counts: ${link}`
+    : leader
     ? `${nickname(leader.member)} has ${km(leader.metres)} km at ${current.label} this week. Can you take it? Walk or run, every km counts. Join ${data.name} on Who Runs Here: ${link}`
     : `Join ${data.name}. We’re playing for ${current.label} this week. Walk or run with us: ${link}`;
-  const invite = data.canInvite && <InvitePanel
+  const invite = data.canInvite && <InvitePanel league={id}
     title={data.members.length < 2 ? "Invite your first friend" : "Invite another player"}
-    note={data.members.length < 2 ? "Week 1 starts the moment they join." : "Up to four can join during week 1."}
+    note={data.members.length < 2 ? "Week 1 starts the moment they join. They’ll see your head start." : "Up to four can join during week 1."}
     link={link} message={inviteText} busy={busy} onNewLink={newLink}/>;
+  const canLog = phase === "active" || phase === "waiting";
 
   return <Shell tag={season ? `Season ${season.seq}` : undefined}>
     <div className="rw-week">
@@ -197,15 +204,15 @@ export default function LeagueBoard({ id }: { id: string }) {
           <h1>You hold all {data.places.length} places</h1>
           <p className="rw-lead-gap">Friends can take them back until the week closes.</p>
         </>}</> : <>
-      <h1>{phase === "waiting" ? "Waiting for a friend" : winnerLine}</h1>
-      <p>{phase === "waiting" ? "The four weeks start when your first friend joins." : "Final board and points below."}</p></>}
+      <h1>{phase === "waiting" ? "Get a head start" : winnerLine}</h1>
+      <p>{phase === "waiting" ? "Log distance now. It counts in week 1, and the four weeks start when your first friend joins." : "Final board and points below."}</p></>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
 
     {phase === "waiting" && invite}
     {data.canEditPlaces && (editingPlaces
-      ? <PlaceEditor current={data.places.map(p => p.label)} onCancel={() => setEditingPlaces(false)} onSave={async places => {
+      ? <PlaceEditor current={data.places.map(p => p.label)} clearsHeadStart={data.entries.length > 0} onCancel={() => setEditingPlaces(false)} onSave={async places => {
           await api(`/leagues/${id}/places`, "PUT", { places });
           await refresh(); setEditingPlaces(false); setNotice("Places saved.");
         }}/>
@@ -221,7 +228,8 @@ export default function LeagueBoard({ id }: { id: string }) {
         <p className="rw-status">{statusOf(data, current)}</p>
         <Ranking rows={rows} me={me}/>
         {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
-        {phase === "active" && <form onSubmit={submit}>
+        {phase === "waiting" && <p className="rw-target" id="take-rule">Head start: <strong>whatever you log here, your friend has to beat in week 1.</strong></p>}
+        {canLog && <form onSubmit={submit}>
           {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
           <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "take-rule log-rule"} onChange={e => setDistance(e.target.value)}/></label>
           <div className="rw-actions">
@@ -242,12 +250,12 @@ export default function LeagueBoard({ id }: { id: string }) {
 
     {phase !== "waiting" && invite}
 
-    {data.entries.length > 0 && <section><h2>Your outings this week</h2><ul>{data.entries.map(e => <li key={e.id}>
+    {data.entries.length > 0 && <section><h2>{phase === "waiting" ? "Your head start" : "Your outings this week"}</h2><ul>{data.entries.map(e => <li key={e.id}>
       <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label}</span>
       <span className="rw-actions">
         <button type="button" id={`edit-${e.id}`} className="rw-link" aria-label={`Edit outing ${outing(e)}`} onClick={() => startEdit(e)}>Edit</button>
         <button type="button" className="rw-link" disabled={busy} aria-label={`Delete outing ${outing(e)}`} onClick={async () => {
-          if (confirm(`Delete ${km(e.metres)} km at ${data.places[e.place].label}?`) && await act(() => api(`/leagues/${id}/entries/${e.id}`, "DELETE", { season: season!.seq, week: season!.week, version: e.version }))) { setNotice("Outing deleted."); setFocusOn({ target: "outings-done" }); }
+          if (confirm(`Delete ${km(e.metres)} km at ${data.places[e.place].label}?`) && await act(() => api(`/leagues/${id}/entries/${e.id}`, "DELETE", { ...openWeek, version: e.version }))) { setNotice("Outing deleted."); setFocusOn({ target: "outings-done" }); }
         }}>Delete</button>
       </span>
     </li>)}</ul></section>}
@@ -263,14 +271,14 @@ export default function LeagueBoard({ id }: { id: string }) {
       return <div className="rw-recap" key={r.week}>
         <h3>Week {r.week}</h3>
         <ul>{summary.map(line => <li key={line}>{line}</li>)}</ul>
-        <button type="button" className="rw-link" aria-label={`Share week ${r.week}`} onClick={() => share(`${data.name}, week ${r.week} on Who Runs Here. ${summary.join(" · ")}`)}>Share</button>
+        <button type="button" className="rw-link" aria-label={`Share week ${r.week}`} onClick={() => { track("recap_shared", id); share(`${data.name}, week ${r.week} on Who Runs Here. ${summary.join(" · ")}`); }}>Share</button>
       </div>;
     })}<p className="rw-note">Sharing shows your place names to whoever you send it to.</p></section>}
 
     {data.history.length > 0 && <section><h2>Past seasons</h2><ul>{data.history.map(h => <li key={h.seq}><span>Season {h.seq}</span><span>{h.winners.length ? `Won by ${h.winners.map(who).join(" and ")}` : "No winner"}</span></li>)}</ul></section>}
 
     <details className="rw-soon"><summary>Privacy and leaving</summary>
-      <p>We store nicknames, place names and the distances you type. No routes or location.</p>
+      <p>We store nicknames, place names and the distances you type, plus anonymous counts of actions such as logging or sharing. No routes or location.</p>
       <button type="button" className="rw-link" onClick={async () => { if (confirm("Erase your entries and name from this league? Results are recalculated and you cannot return.") && await act(() => api(`/leagues/${id}/me`, "DELETE", {}))) router.push("/"); }}>Erase my data</button>
       {data.captain && <button type="button" className="rw-link" onClick={async () => { if (confirm("Delete this league and its history for everyone?") && await act(() => api(`/leagues/${id}`, "DELETE", {}))) router.push("/"); }}>Delete league for everyone</button>}
     </details>
@@ -279,7 +287,7 @@ export default function LeagueBoard({ id }: { id: string }) {
       <Mark size={88} dot={colour(me)}/>
       <h2 id="win-title">You take {win.place}!</h2>
       <p>{win.passed.length ? `You passed ${win.passed.join(" and ")}.` : "It is yours until someone moves further."}</p>
-      <button type="button" onClick={async () => setNotice(await shareTakeover(win.place, nickname(me), colour(me), win.line ?? `I now hold ${win.place} on Who Runs Here. Come and take it back.`))}>Share the picture</button>
+      <button type="button" onClick={async () => { track("picture_shared", id); setNotice(await shareTakeover(win.place, nickname(me), colour(me), win.line ?? `I now hold ${win.place} on Who Runs Here. Come and take it back.`)); }}>Share the picture</button>
       {win.line && <p className="rw-note">“{win.line}”</p>}
       <p role="status">{notice.startsWith("Picture") ? notice : ""}</p>
       <form method="dialog"><button className="rw-link">Keep moving</button></form>

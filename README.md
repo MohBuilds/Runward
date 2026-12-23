@@ -25,6 +25,7 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 | `npm run check` | Lint, type check and production build |
 | `npm run db:migrate` | Apply database migrations |
 | `npm run db:cleanup` | Delete expired data |
+| `npm run stats -- 28` | Funnel and week-2 return for the last N days |
 
 ## Docs
 
