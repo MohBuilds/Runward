@@ -64,6 +64,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
           ? `Week ${preview.week} of 4 is under way. Join before ${day(preview.joinBy!)} to play this season.`
           : preview.places.some(p => p.holder) ? `${preview.captain ?? "Your captain"} already has a head start. Three places, four weeks: the first week starts the moment you join.` : "Three places, four weeks. The first week starts the moment you join."
         : preview.reason}</p>
+      {preview.gpsOnly && <p className="rw-note">GPS only: distance counts when you walk or run with the app open.</p>}
 
       <ul className="rw-players" aria-label="Players">
         {preview.players.map(p => <li key={p.seat}><i style={{ background: seatColour(p.seat) }}/>{p.nickname}</li>)}

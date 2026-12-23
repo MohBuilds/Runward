@@ -59,12 +59,12 @@ export default function Home() {
   async function submit() {
     await session();
     let result: { id: string; invite?: string | null };
-    const { name, nickname, places, consent } = draft;
+    const { name, nickname, places, gpsOnly, consent } = draft;
     if (invite) {
       result = await api("/join", "POST", { token: invite, nickname, consent });
       sessionStorage.removeItem(inviteKey);
     } else {
-      const fields = { name, nickname, places: places.map(p => ({ ...p, label: p.label.trim() })), consent };
+      const fields = { name, nickname, places: places.map(p => ({ ...p, label: p.label.trim() })), gpsOnly, consent };
       // Same details keep the same ID, so a retry cannot create a second league.
       const body = JSON.stringify(fields);
       if (sent.current.body !== body) sent.current = { id: requestId(), body };

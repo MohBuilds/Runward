@@ -281,9 +281,11 @@ export default function LeagueBoard({ id }: { id: string }) {
         {canLog && gps && <div className="rw-gps">
           <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume your GPS outing" : "Start a GPS outing"}</button>
           <p className="rw-note">Walk or run with this screen open. Distance inside any of your places counts, verified by GPS.</p>
-          {!zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
+          {data.gpsOnly ? <p className="rw-note">GPS only in this league: typed distance does not count.</p>
+            : !zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
         </div>}
-        {canLog && (gps ? <details className="rw-typed" open={typing} onToggle={e => setTyping((e.target as HTMLDetailsElement).open)}>
+        {canLog && data.gpsOnly && !gps && <p className="rw-note">This league counts GPS outings only. Open it on a phone browser that can share your location.</p>}
+        {canLog && !data.gpsOnly && (gps ? <details className="rw-typed" open={typing} onToggle={e => setTyping((e.target as HTMLDetailsElement).open)}>
           <summary>Type a distance instead <span>counts as unverified</span></summary>
           {typedForm()}
         </details> : typedForm())}

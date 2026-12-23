@@ -30,6 +30,8 @@ While a captain waits for a friend they can log distance. Those entries have no 
 ## GPS outings
 The browser records readings (`watchPosition`, screen kept on with the Wake Lock API) and keeps them in `localStorage` until you finish, so a reload loses nothing. `POST /api/play/leagues/[id]/outings` sends the raw readings; the server measures them itself with `zoneDistances` in `rules.ts`: imprecise readings (over ±40 m) and spikes are dropped, positions are averaged over ±10 s to cancel drift, and steps faster than 25 km/h count for nothing. A step counts for a place when it starts and ends inside its area (a circle around the pin, 250 m to 1 km). One outing can credit several places. Only the points inside an area are stored, and only their owner is shown them. GPS entries can be deleted, not edited. `npm test` runs the rules against synthetic walks, drift, cars and spikes.
 
+A captain can tick **GPS only** at setup (`leagues.gps_only`, fixed after creation so friends join knowing the rule). Then every place must be pinned and `addEntry` refuses typed distance; the board hides the typed form and the invite says so.
+
 ## Maps
 MapLibre with OpenFreeMap's free OpenStreetMap tiles (no key). MapLibre's worker file is copied into `public/` by `scripts/copy-map-worker.mjs` before every dev and build, because the bundler does not emit it. A captain pins their own places by tapping the map or searching with OpenStreetMap Nominatim, which allows one request a second for the whole app and no search-as-you-type, so search runs only on a tap.
 
