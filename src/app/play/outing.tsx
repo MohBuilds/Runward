@@ -1,0 +1,117 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GPS, inside, metresBetween, zoneDistances, type Fix, type Zone } from "@/server/league/rules";
+import { api, km, requestId } from "./client";
+import RealMap, { type MapZone } from "./real-map";
+
+type Saved = { saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
+type Stored = { started: number; submissionId: string; fixes: Fix[] };
+
+const storeKey = (league: string) => `whorunshere.outing.${league}`;
+/** An unfinished outing for this league, kept in this browser so a reload or a crash loses nothing. */
+export function savedOuting(league: string): Stored | null {
+  try { return JSON.parse(localStorage.getItem(storeKey(league)) ?? "null"); } catch { return null; }
+}
+export const canTrack = () => typeof navigator !== "undefined" && "geolocation" in navigator;
+
+const clock = (seconds: number) => {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  return `${h ? `${h}:` : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s).padStart(2, "0")}`;
+};
+
+/**
+ * A GPS outing, live. Readings stay in this browser until you finish; the server then measures
+ * the distance inside each place's area itself. Your position and route are shown only to you.
+ */
+export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onClose }: {
+  league: string; zones: (Zone & { label: string } | null)[]; mapZones: MapZone[]; week: { season: number; week: number };
+  colour: string; onSaved: (result: Saved) => void; onClose: () => void;
+}) {
+  const [outing, setOuting] = useState<Stored>(() => savedOuting(league) ?? { started: Date.now(), submissionId: requestId(), fixes: [] });
+  const [now, setNow] = useState(() => Date.now());
+  const [problem, setProblem] = useState("");
+  const [gap, setGap] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [last, setLast] = useState<GeolocationPosition | null>(null);
+  const [selected, setSelected] = useState(0);
+  const lock = useRef<WakeLockSentinel | null>(null);
+
+  // Keep every reading, thinned: a new one when you have moved 3 m or 15 seconds have passed.
+  useEffect(() => {
+    const watch = navigator.geolocation.watchPosition(pos => {
+      setLast(pos); setProblem("");
+      setOuting(o => {
+        const fix: Fix = [Math.round(pos.coords.latitude * 1e5), Math.round(pos.coords.longitude * 1e5), Math.max(0, Math.round((pos.timestamp - o.started) / 1000)), Math.round(pos.coords.accuracy)];
+        const prev = o.fixes.at(-1);
+        if (prev && (fix[2] < prev[2] || (fix[2] - prev[2] < 15 && metresBetween(prev[0] / 1e5, prev[1] / 1e5, fix[0] / 1e5, fix[1] / 1e5) < 3))) return o;
+        if (o.fixes.length >= GPS.maxFixes || fix[2] > GPS.maxSeconds) return o;
+        const next = { ...o, fixes: [...o.fixes, fix] };
+        try { localStorage.setItem(storeKey(league), JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }, error => setProblem(error.code === error.PERMISSION_DENIED
+      ? "Location is blocked for this site. Allow it in your browser settings, or type your distance instead."
+      : "Looking for a GPS signal. Go outside, away from tall buildings."), { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 });
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => { navigator.geolocation.clearWatch(watch); clearInterval(tick); };
+  }, [league]);
+
+  // Keep the screen on: most phones stop sending GPS to a page once the screen goes off.
+  const keepAwake = useCallback(async () => {
+    try { lock.current = await navigator.wakeLock?.request("screen") ?? null; } catch {}
+  }, []);
+  useEffect(() => {
+    const start = setTimeout(keepAwake);
+    const onVisible = () => { if (document.visibilityState === "visible") { keepAwake(); setGap(true); } };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearTimeout(start); document.removeEventListener("visibilitychange", onVisible); lock.current?.release().catch(() => {}); };
+  }, [keepAwake]);
+
+  const { metres } = useMemo(() => zoneDistances(outing.fixes, zones), [outing.fixes, zones]);
+  const total = metres.reduce((a, b) => a + b, 0);
+  const seconds = Math.max(0, Math.round((now - outing.started) / 1000));
+  const here = last && zones.findIndex(z => z && inside(z, last.coords.latitude, last.coords.longitude));
+  const nearest = last && zones.map((z, i) => z ? { i, d: metresBetween(z.lat, z.lon, last.coords.latitude, last.coords.longitude) - z.radius } : null)
+    .filter(Boolean).sort((a, b) => a!.d - b!.d)[0];
+  const accuracy = last ? Math.round(last.coords.accuracy) : null;
+  const route = useMemo(() => outing.fixes.map(f => [f[0] / 1e5, f[1] / 1e5] as [number, number]), [outing.fixes]);
+
+  async function finish() {
+    if (outing.fixes.length < 2) { setProblem("No GPS readings yet, so there is nothing to save."); return; }
+    setBusy(true); setProblem("");
+    try {
+      const result = await api<Saved>(`/leagues/${league}/outings`, "POST", { submissionId: outing.submissionId, ...week, fixes: outing.fixes });
+      localStorage.removeItem(storeKey(league));
+      onSaved(result);
+    } catch (e) { setProblem(`${(e as Error).message} Your outing is kept on this phone; try again.`); setBusy(false); }
+  }
+  function discard() {
+    if (!confirm("Discard this outing? Its distance will not count.")) return;
+    localStorage.removeItem(storeKey(league));
+    onClose();
+  }
+
+  return <section className="rw-outing" aria-labelledby="outing-title">
+    <div className="rw-outing-stats">
+      <p className="rw-league-name" id="outing-title">GPS outing · {clock(seconds)}</p>
+      <p className="rw-outing-total" aria-live="polite"><strong>{km(total)}</strong> km inside your places</p>
+      <p className={accuracy !== null && accuracy > GPS.maxAccuracy ? "rw-target" : "rw-note"}>
+        {accuracy === null ? "Waiting for GPS…" : accuracy > GPS.maxAccuracy ? `Weak GPS signal (±${accuracy} m). Readings count again once it is under ±${GPS.maxAccuracy} m.` : `GPS ±${accuracy} m`}
+      </p>
+      <p>{here !== null && here >= 0 ? <>You’re inside <strong>{zones[here]!.label}</strong>. Every metre here counts.</>
+        : nearest ? <>Distance counts only inside your places. <strong>{zones[nearest.i]!.label}</strong> is {km(Math.max(0, Math.round(nearest.d)))} km away.</> : null}</p>
+      <ul className="rw-outing-places">{zones.map((z, i) => z && <li key={i}><span>{z.label}</span><span>{km(metres[i])} km</span></li>)}</ul>
+      {gap && <p className="rw-note">You left this screen for a while. Distance from when GPS was off is counted as a straight line, or not at all.</p>}
+      {problem && <p role="alert" className="rw-problem">{problem}</p>}
+      <div className="rw-actions">
+        <button type="button" disabled={busy} onClick={finish}>{busy ? "Saving…" : "Finish and save"}</button>
+        <button type="button" className="rw-secondary" disabled={busy} onClick={discard}>Discard</button>
+      </div>
+      <p className="rw-note">Keep this screen open while you move. Only you see your position and route; your friends see the distance.</p>
+    </div>
+    <RealMap zones={mapZones} selected={selected} onSelect={setSelected} label="Map of your outing"
+      me={last ? { lat: last.coords.latitude, lon: last.coords.longitude, accuracy: Math.min(last.coords.accuracy, 200) } : null}
+      route={route} traceColour={colour}/>
+  </section>;
+}

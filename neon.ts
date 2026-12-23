@@ -13,8 +13,15 @@ export default defineConfig({
       name: "Daily cleanup and report",
       source: "./functions/daily.ts",
     },
+    hourly: {
+      name: "Week closing alerts",
+      source: "./functions/hourly.ts",
+    },
   },
-  triggers: { nightly: { type: "schedule", function: "daily", cron: "0 2 * * *" } },
+  triggers: {
+    nightly: { type: "schedule", function: "daily", cron: "0 2 * * *" },
+    hourly: { type: "schedule", function: "hourly", cron: "5 * * * *" },
+  },
   buckets: {
     // "private" is the default; use "public_read" for anonymous reads
     uploads: { access: "private" },

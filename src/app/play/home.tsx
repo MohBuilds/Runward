@@ -4,12 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, requestId, track } from "./client";
-import { HeroDemo } from "./hero-demo";
-import { HeroGlobe } from "./hero-globe";
 import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
 import { emptyDraft, SetupForm } from "./setup-form";
 import { Shell } from "./shell";
+import { StillMap } from "./still-map";
 
 const inviteKey = "whorunshere.invite";
 type League = { id: string; name: string };
@@ -65,7 +64,7 @@ export default function Home() {
       result = await api("/join", "POST", { token: invite, nickname, consent });
       sessionStorage.removeItem(inviteKey);
     } else {
-      const fields = { name, nickname, places, consent };
+      const fields = { name, nickname, places: places.map(p => ({ ...p, label: p.label.trim() })), consent };
       // Same details keep the same ID, so a retry cannot create a second league.
       const body = JSON.stringify(fields);
       if (sent.current.body !== body) sent.current = { id: requestId(), body };
@@ -93,25 +92,31 @@ export default function Home() {
       {problem}
       <div className="rw-hero">
         <div>
-          <h1>Who runs<br/>here<span>?</span></h1>
-          <p>Pick three places with friends. Whoever walks or runs the most at a place this week holds it. Try taking one.</p>
+          <h1>Who runs your park<span>?</span></h1>
+          <p>Pick three places with friends. Walk or run there with GPS on. Whoever covers the most distance at a place this week holds it.</p>
           <button type="button" onClick={() => { track("start_clicked"); setStarting(true); }}>Start a league</button>
-          <p className="rw-note">2–4 players · 4 weeks · Every kilometre counts equally</p>
+          <p className="rw-note">2–4 friends · 4 weeks · Free in your browser</p>
         </div>
-        <div className="rw-stage">
-          <HeroGlobe/>
-          <HeroDemo/>
-        </div>
+        <StillMap/>
       </div>
       <section className="rw-how" aria-label="How it works">
-        <div><Mark size={40} dot="var(--unheld)"/><h2>Pick your places</h2><p>Choose three public places you already visit. Invite a friend and your first week begins.</p></div>
-        <div><Mark size={40} dot="#2f86ea"/><h2>Take the lead</h2><p>Log the distance you cover at a place. Going past the leader takes it; drawing level does not.</p></div>
-        <div><Mark size={40}/><h2>Hold it for a point</h2><p>Finish the week ahead at a place to earn one point. Ties earn none. The player with the most points after four weeks wins.</p></div>
+        <div><Mark size={40} dot="var(--unheld)"/><h2>Pick three places</h2><p>Parks, campuses, estates or a street loop you already use. Pin them on the map and invite your friends with one link.</p></div>
+        <div><Mark size={40} dot="#2f86ea"/><h2>Walk or run there</h2><p>Start a GPS outing and move. Only distance inside a place’s area counts, and every kilometre counts the same at any pace.</p></div>
+        <div><Mark size={40}/><h2>Hold it for a point</h2><p>Go further than the leader to take a place. Hold it when the week closes for a point. Most points after four weeks wins.</p></div>
       </section>
-      <section className="rw-close">
-        <h2>Who would you play with?</h2>
-        <p>Start in your browser and invite your group with one link.</p>
-        <button type="button" onClick={() => { track("start_clicked"); setStarting(true); scrollTo(0, 0); }}>Start a league</button>
+      <section className="rw-proof" aria-labelledby="proof-title">
+        <div>
+          <h2 id="proof-title">Take a place, tell the group</h2>
+          <p>Every takeover makes a picture for your WhatsApp group or status. Your friends get an alert, and a reminder the day before each week closes.</p>
+          <p className="rw-note">Nobody sees where you are. Your friends see distances, never your route.</p>
+        </div>
+        <div className="rw-card" role="img" aria-label="Example takeover picture: You hold Freedom Park. Walk or run further to take it back.">
+          <Mark size={64} dot="#f45d1e"/>
+          <strong className="rw-card-who">You hold</strong>
+          <strong className="rw-card-place">Freedom Park</strong>
+          <span>Walk or run further to take it back.</span>
+          <small>Who Runs Here</small>
+        </div>
       </section>
     </>}
   </Shell>;

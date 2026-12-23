@@ -1,7 +1,7 @@
 export const WEEK_MS = 168 * 60 * 60 * 1000;
 export const WEEKS = 4;
 
-export type Score = { member: string; place: number; week: number; metres: number };
+export type Score = { member: string; place: number; week: number; metres: number; verified?: boolean };
 
 /** Current week (1-4) of a season, or 5 once it has closed. Weeks are half-open. */
 export function weekAt(startsAt: Date, now: Date) {
@@ -10,11 +10,16 @@ export function weekAt(startsAt: Date, now: Date) {
 
 export const weekEnd = (startsAt: Date, week: number) => new Date(startsAt.getTime() + week * WEEK_MS);
 
-/** Metres per member at one place in one week, highest first. Everyone is listed. */
+/** Metres per member at one place in one week, highest first, with how much of it was typed rather than tracked. Everyone is listed. */
 export function ranking(scores: Score[], members: string[], place: number, week: number) {
-  const totals = new Map(members.map(m => [m, 0]));
-  for (const s of scores) if (s.place === place && s.week === week && totals.has(s.member)) totals.set(s.member, totals.get(s.member)! + s.metres);
-  return [...totals].map(([member, metres]) => ({ member, metres })).sort((a, b) => b.metres - a.metres);
+  const totals = new Map(members.map(m => [m, { metres: 0, typed: 0 }]));
+  for (const s of scores) {
+    const row = s.place === place && s.week === week ? totals.get(s.member) : undefined;
+    if (!row) continue;
+    row.metres += s.metres;
+    if (!s.verified) row.typed += s.metres;
+  }
+  return [...totals].map(([member, t]) => ({ member, ...t })).sort((a, b) => b.metres - a.metres);
 }
 
 /** The sole positive leader, or null for an empty or tied place. */
@@ -43,4 +48,106 @@ export function parseMetres(km: unknown) {
   const [whole, fraction = ""] = km.split(".");
   const metres = Number(whole) * 1000 + Number(fraction.padEnd(3, "0"));
   return metres >= 1 && metres <= 100_000 ? metres : null;
+}
+
+/* GPS outings. Pure, so the live outing screen shows exactly what the server will count. */
+
+/** One GPS reading: latitude and longitude ×100 000 (whole numbers), seconds since the outing began, accuracy in metres. */
+export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number];
+export type Zone = { lat: number; lon: number; radius: number };
+
+export const GPS = {
+  /** Readings less precise than this are ignored. */
+  maxAccuracy: 40,
+  /** Faster than this is not on foot (25 km/h): the reading is a jump, or a car. */
+  maxSpeed: 7,
+  /** Movement smaller than this, or than half the reading's accuracy, is GPS drift while standing still. */
+  minStep: 10,
+  /** Readings are averaged with their neighbours within this many seconds either side. */
+  smoothSeconds: 10,
+  maxFixes: 8000,
+  maxSeconds: 6 * 3600,
+};
+
+/** Metres between two points (haversine). */
+export function metresBetween(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const rad = Math.PI / 180, dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+export const inside = (zone: Zone, lat: number, lon: number) => metresBetween(zone.lat, zone.lon, lat, lon) <= zone.radius;
+
+type Reading = { lat: number; lon: number; t: number; acc: number };
+
+/**
+ * Clean readings before measuring: drop imprecise ones and single spikes, then average each
+ * reading with its neighbours over a short window. Averaging cancels the jitter that makes a
+ * phone lying still look like it is moving, while a real walk keeps its shape.
+ */
+function clean(fixes: Fix[]): Reading[] {
+  const precise = fixes.filter(f => f[3] <= GPS.maxAccuracy).map(([lat, lon, t, acc]) => ({ lat: lat / 1e5, lon: lon / 1e5, t, acc: Math.max(acc, 3) }));
+  const kept: Reading[] = [];
+  for (const r of precise) {
+    const last = kept.at(-1);
+    // Faster than on foot since the last good reading, and soon after it: a spike. After a long gap, start again from here.
+    if (last && r.t - last.t <= 120 && metresBetween(last.lat, last.lon, r.lat, r.lon) / Math.max(1, r.t - last.t) > GPS.maxSpeed * 2) continue;
+    kept.push(r);
+  }
+  return kept.map(r => {
+    let w = 0, lat = 0, lon = 0;
+    for (const o of kept) {
+      if (Math.abs(o.t - r.t) > GPS.smoothSeconds) continue;
+      const weight = 1 / (o.acc * o.acc);
+      w += weight; lat += o.lat * weight; lon += o.lon * weight;
+    }
+    return { lat: lat / w, lon: lon / w, t: r.t, acc: r.acc };
+  });
+}
+
+/**
+ * Distance covered inside each zone. A step counts for a zone when it starts and ends inside it.
+ * Imprecise readings, drift and impossible speeds are dropped, so standing still or driving earns nothing.
+ * Also returns, per zone, the points inside it: the only part of a route that is ever stored.
+ */
+export function zoneDistances(fixes: Fix[], zones: (Zone | null)[]) {
+  const metres = zones.map(() => 0);
+  const traces: [number, number][][] = zones.map(() => []);
+  let anchor: { lat: number; lon: number; t: number } | null = null;
+  for (const { lat, lon, t, acc } of clean(fixes)) {
+    if (!anchor) { anchor = { lat, lon, t }; continue; }
+    const step = metresBetween(anchor.lat, anchor.lon, lat, lon);
+    if (step < Math.max(GPS.minStep, acc / 2)) continue;
+    const seconds = t - anchor.t;
+    if (seconds <= 0) continue;
+    if (step / seconds > GPS.maxSpeed) {
+      // Too fast for feet: a car or a gap. Start again from here, counting nothing in between.
+      anchor = { lat, lon, t };
+      continue;
+    }
+    zones.forEach((zone, i) => {
+      if (!zone || !inside(zone, anchor!.lat, anchor!.lon) || !inside(zone, lat, lon)) return;
+      metres[i] += step;
+      const trace = traces[i];
+      const last = trace.at(-1);
+      if (!last || last[0] !== anchor!.lat || last[1] !== anchor!.lon) trace.push([round5(anchor!.lat), round5(anchor!.lon)]);
+      trace.push([round5(lat), round5(lon)]);
+    });
+    anchor = { lat, lon, t };
+  }
+  return { metres: metres.map(Math.round), traces };
+}
+const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
+
+/** Checks the shape of fixes sent by a browser, or returns null. */
+export function parseFixes(value: unknown): Fix[] | null {
+  if (!Array.isArray(value) || value.length < 2 || value.length > GPS.maxFixes) return null;
+  let last = -1;
+  for (const f of value) {
+    if (!Array.isArray(f) || f.length !== 4 || !f.every(n => Number.isInteger(n))) return null;
+    const [lat, lon, t, acc] = f as number[];
+    if (Math.abs(lat) > 9_000_000 || Math.abs(lon) > 18_000_000 || t < last || t > GPS.maxSeconds || acc < 0) return null;
+    last = t;
+  }
+  return value as Fix[];
 }

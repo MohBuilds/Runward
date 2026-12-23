@@ -11,11 +11,14 @@ import { Mark } from "./mark";
 import { seatColours as colours } from "./seats";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
+import { Alerts } from "./alerts";
+import { canTrack, LiveOuting, savedOuting } from "./outing";
+import RealMap from "./real-map";
 import { PlaceEditor } from "./setup-form";
 import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
-import TurfMap from "./turf-map";
 
 type Win = { place: string; passed: string[]; line?: string };
+type OutingResult = { saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
 const unheld = "var(--unheld)";
 type Entry = Board["entries"][number];
 type Place = Board["places"][number];
@@ -23,7 +26,7 @@ type Place = Board["places"][number];
 function rowsFor(data: Board, place: Place): Row[] {
   return place.ranking.map(r => {
     const seat = data.members.findIndex(m => m.id === r.member);
-    return { id: r.member, metres: r.metres, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
+    return { id: r.member, metres: r.metres, typed: r.typed, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
   });
 }
 const holderName = (rows: Row[], holder: string | null) => holder ? rows.find(r => r.id === holder)!.name : null;
@@ -46,6 +49,10 @@ export default function LeagueBoard({ id }: { id: string }) {
   const [win, setWin] = useState<Win | null>(null);
   const [focusOn, setFocusOn] = useState<{ target: string } | null>(null);
   const [editingPlaces, setEditingPlaces] = useState(false);
+  const [tracking, setTracking] = useState(false);
+  const [resumable, setResumable] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [trace, setTrace] = useState<Entry | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const draft = useRef({ id: "", body: "" });
@@ -75,6 +82,7 @@ export default function LeagueBoard({ id }: { id: string }) {
       await refresh();
       const token = sessionStorage.getItem(`whorunshere.link.${id}`);
       if (token) makeLink(token).then(setLink, () => {});
+      setResumable(!!savedOuting(id));
     });
     const onReturn = () => { if (document.visibilityState === "visible") refresh(); };
     document.addEventListener("visibilitychange", onReturn);
@@ -107,9 +115,12 @@ export default function LeagueBoard({ id }: { id: string }) {
   const current = data.places[place];
   const rows = rowsFor(data, current);
   const pins = data.places.map(p => ({
-    idx: p.idx, label: p.label, lat: p.lat!, lon: p.lon!, colour: colour(p.holder), status: statusOf(data, p),
+    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, colour: colour(p.holder), status: statusOf(data, p),
     initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
   }));
+  // The areas where GPS distance counts. A place without a pin takes typed distance only.
+  const zones = data.places.map(p => p.lat !== null && p.lon !== null && p.radius ? { lat: p.lat, lon: p.lon, radius: p.radius, label: p.label } : null);
+  const gps = canTrack() && zones.some(Boolean);
   const winnerLine = data.winners.length
     ? `${data.winners.map(who).join(" and ")} ${data.winners.length > 1 || data.winners[0] === me ? "take" : "takes"} the season`
     : "No winner this season";
@@ -118,7 +129,8 @@ export default function LeagueBoard({ id }: { id: string }) {
   const chances = data.places.map(p => ({ place: p, rows: rowsFor(data, p), need: shortfall(rowsFor(data, p), me) }))
     .filter(c => c.need !== null).sort((a, b) => a.need! - b.need!);
   const nearest = chances[0];
-  function goTo(idx: number) { setPlace(idx); setFocusOn({ target: "distance" }); }
+  function goTo(idx: number) { setPlace(idx); setFocusOn({ target: gps ? "start-gps" : "distance" }); }
+  const hoursLeft = season && phase === "active" ? (new Date(season.endsAt).getTime() - Date.now()) / 3_600_000 : null;
   const outing = (entry: Entry) => data.entries.length - data.entries.findIndex(e => e.id === entry.id);
 
   async function act(work: () => Promise<unknown>) {
@@ -132,7 +144,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   }
 
   function startEdit(entry: Entry) {
-    setEditing(entry); setPlace(entry.place); setDistance(String(entry.metres / 1000)); setNotice("");
+    setTyping(true); setEditing(entry); setPlace(entry.place); setDistance(String(entry.metres / 1000)); setNotice("");
     setFocusOn({ target: "distance" });
   }
   function cancelEdit() {
@@ -163,13 +175,33 @@ export default function LeagueBoard({ id }: { id: string }) {
       setNotice(`${saved} You have ${km(updated.find(r => r.id === board.me)!.metres)} km there. ${statusOf(board, board.places[place])}.`);
     } else setNotice(saved);
     if (edited) setFocusOn({ target: `edit-${edited.id}` });
-    else if (result?.took) {
-      const won = { place: current.label, passed: result.passed };
-      setWin(won);
-      // Fetched now, so sharing stays inside the tap that the share sheet requires.
-      api<{ line: string | null }>(`/leagues/${id}/taunt`, "POST", {}).then(({ line }) => { if (line) setWin(old => old && { ...old, line }); }, () => {});
-    }
+    else if (result?.took) celebrate(current.label, result.passed);
   }
+
+  function celebrate(place: string, passed: string[]) {
+    setWin({ place, passed });
+    // Fetched now, so sharing stays inside the tap that the share sheet requires.
+    api<{ line: string | null }>(`/leagues/${id}/taunt`, "POST", {}).then(({ line }) => { if (line) setWin(old => old && { ...old, line }); }, () => {});
+  }
+
+  async function outingSaved(result: OutingResult) {
+    setTracking(false); setResumable(false);
+    const board = await refresh();
+    const names = (board ?? data!).places;
+    setNotice(result.saved.length
+      ? `GPS outing saved: ${result.saved.map(s => `${km(s.metres)} km at ${names[s.place].label}`).join(", ")}.`
+      : "Outing saved, but none of it was inside your places, so nothing counted this time.");
+    if (result.takeovers[0]) celebrate(result.takeovers[0].place, result.takeovers[0].passed);
+    else setFocusOn({ target: "start-gps" });
+  }
+
+  function startOuting() { track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); }
+
+  // One tap to remind the group, with the standings in the message.
+  const nudgeText = () => {
+    const held = data.places.map(p => p.holder ? `${nickname(p.holder)} holds ${p.label}` : `${p.label} is open`).join(", ");
+    return `Week ${season!.week} of ${data.name} closes ${deadline}. ${held}. Who’s going out? ${location.origin}/play/leagues/${id}`;
+  };
 
   async function newLink() {
     await act(async () => {
@@ -193,6 +225,16 @@ export default function LeagueBoard({ id }: { id: string }) {
     link={link} message={inviteText} busy={busy} onNewLink={newLink}/>;
   const canLog = phase === "active" || phase === "waiting";
 
+  const typedForm = () => <form onSubmit={submit}>
+          {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
+          <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "take-rule log-rule"} onChange={e => setDistance(e.target.value)}/></label>
+          <div className="rw-actions">
+            <button disabled={busy}>{busy ? "Saving…" : editing ? "Save change" : "Log distance"}</button>
+            {editing && <button type="button" className="rw-secondary" onClick={cancelEdit}>Cancel</button>}
+          </div>
+          <p className="rw-note" id="log-rule">Enter just the distance you covered here on this outing. Typed distance is marked unverified for everyone.</p>
+        </form>;
+
   return <Shell tag={season ? `Season ${season.seq}` : undefined}>
     <div className="rw-week">
       <p className="rw-league-name">{data.name}</p>
@@ -210,15 +252,22 @@ export default function LeagueBoard({ id }: { id: string }) {
     </div>
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
 
+    {hoursLeft !== null && hoursLeft <= 24 && <section className="rw-nudge" aria-labelledby="nudge-title">
+      <h2 id="nudge-title">Week {season!.week} closes in {Math.max(1, Math.round(hoursLeft))} h</h2>
+      <p>Points go to whoever holds each place when it closes.</p>
+      <button type="button" onClick={() => { track("nudge_shared", id); share(nudgeText()); }}>Nudge the group</button>
+    </section>}
+
     {phase === "waiting" && invite}
     {data.canEditPlaces && (editingPlaces
-      ? <PlaceEditor current={data.places.map(p => p.label)} clearsHeadStart={data.entries.length > 0} onCancel={() => setEditingPlaces(false)} onSave={async places => {
+      ? <PlaceEditor current={data.places} clearsHeadStart={data.entries.length > 0} onCancel={() => setEditingPlaces(false)} onSave={async places => {
           await api(`/leagues/${id}/places`, "PUT", { places });
           await refresh(); setEditingPlaces(false); setNotice("Places saved.");
         }}/>
       : <p className="rw-note">Not the right places? <button type="button" className="rw-link" onClick={() => setEditingPlaces(true)}>Change them</button> until your first friend joins.</p>)}
 
-    <div className="rw-board">
+    {tracking ? <LiveOuting league={id} zones={zones} mapZones={pins} week={openWeek} colour={colour(me)} onSaved={outingSaved}
+      onClose={() => { setTracking(false); setResumable(false); }}/> : <div className="rw-board">
       <section className="rw-place" data-state={cardState(rows, me)} aria-labelledby="place-name">
         <div className="rw-selector" role="group" aria-label="Places">{data.places.map(p => <button type="button" key={p.idx} aria-pressed={p.idx === place} onClick={() => setPlace(p.idx)}>
           <span><i style={{ background: colour(p.holder) }}/>{p.label}</span>
@@ -229,31 +278,34 @@ export default function LeagueBoard({ id }: { id: string }) {
         <Ranking rows={rows} me={me}/>
         {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
         {phase === "waiting" && <p className="rw-target" id="take-rule">Head start: <strong>whatever you log here, your friend has to beat in week 1.</strong></p>}
-        {canLog && <form onSubmit={submit}>
-          {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
-          <label>Distance at this place (km)<input ref={input} required inputMode="decimal" placeholder="1.5" value={distance} aria-describedby={editing ? "editing-note" : "take-rule log-rule"} onChange={e => setDistance(e.target.value)}/></label>
-          <div className="rw-actions">
-            <button disabled={busy}>{busy ? "Saving…" : editing ? "Save change" : "Log distance"}</button>
-            {editing && <button type="button" className="rw-secondary" onClick={cancelEdit}>Cancel</button>}
-          </div>
-          <p className="rw-note" id="log-rule">Enter just the distance you covered here on this outing.</p>
-        </form>}
+        {canLog && gps && <div className="rw-gps">
+          <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume your GPS outing" : "Start a GPS outing"}</button>
+          <p className="rw-note">Walk or run with this screen open. Distance inside any of your places counts, verified by GPS.</p>
+          {!zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
+        </div>}
+        {canLog && (gps ? <details className="rw-typed" open={typing} onToggle={e => setTyping((e.target as HTMLDetailsElement).open)}>
+          <summary>Type a distance instead <span>counts as unverified</span></summary>
+          {typedForm()}
+        </details> : typedForm())}
         <p role="status" className="rw-notice">{notice}</p>
         <button type="button" className="rw-link" onClick={refresh}>Refresh standings</button>
       </section>
       <div className="rw-mapside">
-        <TurfMap pins={pins} selected={place} onSelect={setPlace}/>
+        <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)}/>
+        {trace && <p className="rw-note">Your route inside {data.places[trace.place].label}: {km(trace.metres)} km. Only you can see it. <button type="button" className="rw-link" onClick={() => setTrace(null)}>Hide</button></p>}
       </div>
-    </div>
+    </div>}
 
     <ul className="rw-legend" aria-label="Players and places held">{data.members.map((m, i) => <li key={m.id}><i style={{ background: colours[i] }}/><span>{m.nickname}{m.id === me ? " (you)" : ""}</span><strong>holds {data.places.filter(p => p.holder === m.id).length}</strong></li>)}</ul>
 
     {phase !== "waiting" && invite}
 
     {data.entries.length > 0 && <section><h2>{phase === "waiting" ? "Your head start" : "Your outings this week"}</h2><ul>{data.entries.map(e => <li key={e.id}>
-      <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label}</span>
+      <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label} <small className={e.verified ? "rw-badge rw-verified" : "rw-badge"}>{e.verified ? "GPS" : "Typed"}</small></span>
       <span className="rw-actions">
-        <button type="button" id={`edit-${e.id}`} className="rw-link" aria-label={`Edit outing ${outing(e)}`} onClick={() => startEdit(e)}>Edit</button>
+        {e.verified
+          ? e.track && e.track.length > 1 && <button type="button" className="rw-link" aria-label={`Show the route of outing ${outing(e)}`} onClick={() => { setTrace(e); setPlace(e.place); }}>Show route</button>
+          : <button type="button" id={`edit-${e.id}`} className="rw-link" aria-label={`Edit outing ${outing(e)}`} onClick={() => startEdit(e)}>Edit</button>}
         <button type="button" className="rw-link" disabled={busy} aria-label={`Delete outing ${outing(e)}`} onClick={async () => {
           if (confirm(`Delete ${km(e.metres)} km at ${data.places[e.place].label}?`) && await act(() => api(`/leagues/${id}/entries/${e.id}`, "DELETE", { ...openWeek, version: e.version }))) { setNotice("Outing deleted."); setFocusOn({ target: "outings-done" }); }
         }}>Delete</button>
@@ -275,15 +327,17 @@ export default function LeagueBoard({ id }: { id: string }) {
       </div>;
     })}<p className="rw-note">Sharing shows your place names to whoever you send it to.</p></section>}
 
+    <Alerts/>
+
     {data.history.length > 0 && <section><h2>Past seasons</h2><ul>{data.history.map(h => <li key={h.seq}><span>Season {h.seq}</span><span>{h.winners.length ? `Won by ${h.winners.map(who).join(" and ")}` : "No winner"}</span></li>)}</ul></section>}
 
     <details className="rw-soon"><summary>Privacy and leaving</summary>
-      <p>We store nicknames, place names and the distances you type, plus anonymous counts of actions such as logging or sharing. No routes or location.</p>
+      <p>We store nicknames, place names and distances, plus anonymous counts of actions such as logging or sharing. For a GPS outing we keep only the part of your route inside a place’s area, and only you can see it. Nobody ever sees where you are.</p>
       <button type="button" className="rw-link" onClick={async () => { if (confirm("Erase your entries and name from this league? Results are recalculated and you cannot return.") && await act(() => api(`/leagues/${id}/me`, "DELETE", {}))) router.push("/"); }}>Erase my data</button>
       {data.captain && <button type="button" className="rw-link" onClick={async () => { if (confirm("Delete this league and its history for everyone?") && await act(() => api(`/leagues/${id}`, "DELETE", {}))) router.push("/"); }}>Delete league for everyone</button>}
     </details>
 
-    {win && <dialog ref={dialog} className="rw-win" aria-labelledby="win-title" onClose={() => { setWin(null); setFocusOn({ target: "distance" }); }}>
+    {win && <dialog ref={dialog} className="rw-win" aria-labelledby="win-title" onClose={() => { setWin(null); setFocusOn({ target: gps ? "start-gps" : "distance" }); }}>
       <Mark size={88} dot={colour(me)}/>
       <h2 id="win-title">You take {win.place}!</h2>
       <p>{win.passed.length ? `You passed ${win.passed.join(" and ")}.` : "It is yours until someone moves further."}</p>
