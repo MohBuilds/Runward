@@ -22,9 +22,11 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 | Command | Does |
 |---|---|
 | `npm run dev` | Development server |
-| `npm run check` | Lint, type check and production build |
+| `npm run check` | Lint, type check, GPS rule tests and production build |
+| `npm test` | GPS rule tests only |
 | `npm run db:migrate` | Apply database migrations |
 | `npm run db:cleanup` | Delete expired data |
+| `npm run stats -- 28` | Funnel and week-2 return for the last N days |
 
 ## Docs
 
@@ -35,7 +37,7 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 
 ## Status
 
-A pilot for friends, live on Vercel. Distances are self-reported; there is no GPS tracking yet. Guests can play, and signing in keeps leagues across devices.
+A pilot for friends, live on Vercel. Players track outings with GPS in the browser (screen on), or type a distance, which is marked unverified. Push alerts tell players when a place is taken and when a week is about to close. Guests can play, and signing in keeps leagues across devices.
 
 ## Licence
 

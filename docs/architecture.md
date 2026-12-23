@@ -21,6 +21,21 @@ Next.js App Router with React and TypeScript, hosted on Vercel. Every backend se
 ## Before a league starts
 An invite link opens a preview (`POST /api/play/join/preview`, token in the body) showing the league, its players and places. The captain can change the three places (`PUT /api/play/leagues/[id]/places`) until a second player joins and the season starts; after that they are fixed. Old `/play#join=…` links redirect to `/`.
 
+## Head start
+While a captain waits for a friend they can log distance. Those entries have no season (`season_id` is null); when the second player joins and season 1 starts, they move into week 1. The invite preview shows them, so the friend sees what they have to beat. Changing the places clears them.
+
+## Event counts
+`events` holds one row per product moment (visitor, league created, friend joined, outing logged, takeover, shares and so on) with random IDs only. The server records most of them where they happen; the browser reports taps the server cannot see through `POST /api/play/events`, limited to a fixed list of names. `npm run stats` prints the funnel and week-2 return; the nightly report includes the last 28 days. Erasing your data removes your events; cleanup drops them after 400 days.
+
+## GPS outings
+The browser records readings (`watchPosition`, screen kept on with the Wake Lock API) and keeps them in `localStorage` until you finish, so a reload loses nothing. `POST /api/play/leagues/[id]/outings` sends the raw readings; the server measures them itself with `zoneDistances` in `rules.ts`: imprecise readings (over ±40 m) and spikes are dropped, positions are averaged over ±10 s to cancel drift, and steps faster than 25 km/h count for nothing. A step counts for a place when it starts and ends inside its area (a circle around the pin, 250 m to 1 km). One outing can credit several places. Only the points inside an area are stored, and only their owner is shown them. GPS entries can be deleted, not edited. `npm test` runs the rules against synthetic walks, drift, cars and spikes.
+
+## Maps
+MapLibre with OpenFreeMap's free OpenStreetMap tiles (no key). MapLibre's worker file is copied into `public/` by `scripts/copy-map-worker.mjs` before every dev and build, because the bundler does not emit it. A captain pins their own places by tapping the map or searching with OpenStreetMap Nominatim, which allows one request a second for the whole app and no search-as-you-type, so search runs only on a tap.
+
+## Alerts
+Web push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). `public/sw.js` shows alerts; `src/app/manifest.ts` makes the app installable, which iPhones need for push. Alerts go out after the response (`after()`): to the players passed when a place is taken, and to the league when a friend joins. The hourly Neon Function `functions/hourly.ts` sends "week closes in under 24 h" once per league week (claimed in `nudges`). The board also offers a one-tap WhatsApp nudge in a week's last 24 hours.
+
 ## Identity
 A random token in an HTTP-only cookie (`wrh_session`) identifies one browser, so guests can play without an account. Signing in with Neon Auth (Google or email) links that browser to the account and moves its leagues there, so they appear on every device where you sign in. Invite links carry their token in the URL fragment, and only its hash is stored.
 

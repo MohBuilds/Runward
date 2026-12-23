@@ -4,8 +4,10 @@
 
 **Promise:** find out who holds your places. Every kilometre counts equally, at any pace.
 
-**The loop:** start a league, invite friends, log distance at a place, take it over, share the news, win it back.
+**The loop:** start a league, invite friends, walk or run at a place with GPS on, take it over, share the news, get an alert when it is taken back, win it back.
 
-**Not yet:** GPS tracking, clubs, payments or prizes.
+**Trust:** GPS outings are measured by the server from raw readings, counting only distance inside a place's area; typed distance still works and is shown as unverified.
+
+**Not yet:** background tracking with the screen off (needs a phone app), clubs, payments or prizes.
 
 **Open questions:** whether friends come back in week two; the name's trademark and domain checks.

@@ -7,7 +7,7 @@ import { api, ApiError, km } from "./client";
 import { Mark } from "./mark";
 import { seatColour } from "./seats";
 import { SetupForm, type Draft } from "./setup-form";
-import TurfMap from "./turf-map";
+import RealMap from "./real-map";
 
 type Preview = Awaited<ReturnType<typeof invitePreview>>;
 
@@ -51,7 +51,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
   const captainSeat = preview.players.find(p => p.nickname === preview.captain)?.seat ?? 1;
   const spots = 4 - preview.players.length;
   const pins = preview.places.map(p => ({
-    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, colour: seatColour(p.seat), initials: p.holder ? initials(p.holder) : "?",
+    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, colour: seatColour(p.seat), initials: p.holder ? initials(p.holder) : "?",
     status: p.holder ? `${p.holder} holds it with ${km(p.metres)} km` : "nobody holds it yet",
   }));
 
@@ -62,7 +62,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
       <p className="rw-lede">{preview.open
         ? preview.week
           ? `Week ${preview.week} of 4 is under way. Join before ${day(preview.joinBy!)} to play this season.`
-          : "Three places, four weeks. The first week starts the moment you join."
+          : preview.places.some(p => p.holder) ? `${preview.captain ?? "Your captain"} already has a head start. Three places, four weeks: the first week starts the moment you join.` : "Three places, four weeks. The first week starts the moment you join."
         : preview.reason}</p>
 
       <ul className="rw-players" aria-label="Players">
@@ -74,7 +74,7 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
       <ol className="rw-stakes">{preview.places.map(p => <li key={p.idx} data-selected={p.idx === selected || undefined}>
         <button type="button" aria-pressed={p.idx === selected} onClick={() => setSelected(p.idx)}>
           <Mark size={30} dot={seatColour(p.seat)}/>
-          <span><strong>{p.label}</strong><small>{p.holder ? `${p.holder} holds it · ${km(p.metres)} km this week` : preview.week ? "Nobody holds it yet" : "Up for grabs"}</small></span>
+          <span><strong>{p.label}</strong><small>{p.holder ? `${p.holder} holds it · ${km(p.metres)} km ${preview.week ? "this week" : "head start"}` : preview.week ? "Nobody holds it yet" : "Up for grabs"}</small></span>
         </button>
       </li>)}</ol>
 
@@ -85,8 +85,8 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
       {preview.open && <p>{startOwn}</p>}
     </div>
     <div className="rw-invite-map">
-      <TurfMap pins={pins} selected={selected} onSelect={setSelected}/>
-      <p className="rw-note">Every kilometre counts the same, walked or run.</p>
+      <RealMap zones={pins} selected={selected} onSelect={setSelected}/>
+      <p className="rw-note">Walk or run inside the shaded areas with GPS on. Every kilometre counts the same.</p>
     </div>
   </div>;
 }

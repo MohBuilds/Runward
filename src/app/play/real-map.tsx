@@ -1,0 +1,147 @@
+"use client";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { ErrorEvent, GeoJSONSource, Map as MapLibre, MapMouseEvent, Marker } from "maplibre-gl";
+import { useEffect, useRef, useState } from "react";
+
+/** A place drawn on the map: its pin, and its area as a circle in the holder's colour. */
+export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; colour: string; initials: string; status: string };
+type Point = [lat: number, lon: number];
+
+const lagos: [number, number] = [3.39, 6.47];
+// OpenFreeMap: free OpenStreetMap tiles, no key. Attribution is added by MapLibre from the style.
+const styleFor = (theme: string | undefined) => `https://tiles.openfreemap.org/styles/${theme === "dark" ? "dark" : "positron"}`;
+const empty = { type: "FeatureCollection" as const, features: [] };
+
+function circle(lat: number, lon: number, metres: number): [number, number][] {
+  const ring: [number, number][] = [];
+  const dLat = metres / 111_320, dLon = metres / (111_320 * Math.cos(lat * Math.PI / 180));
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * 2 * Math.PI;
+    ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return ring;
+}
+const line = (points: Point[]) => ({ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: points.map(([lat, lon]) => [lon, lat]) } });
+const resolve = (colour: string, el: Element) => colour.startsWith("var(") ? getComputedStyle(el).getPropertyValue(colour.slice(4, -1)).trim() || "#c3c8d0" : colour;
+
+/**
+ * The real map (MapLibre, OpenStreetMap tiles). Shows each place's area in its holder's colour.
+ * During an outing it also shows your own position and route; after one, your trace. Only ever yours.
+ * With onPick, a tap on the map drops a pin (used to place a league's own places).
+ */
+export default function RealMap({ zones, selected, onSelect, me, route, trace, traceColour, onPick, focus, label = "Map of the places" }: {
+  zones: MapZone[]; selected: number; onSelect: (idx: number) => void;
+  me?: { lat: number; lon: number; accuracy: number } | null; route?: Point[]; trace?: Point[] | null; traceColour?: string;
+  onPick?: (lat: number, lon: number) => void; focus?: { lat: number; lon: number; zoom?: number } | null; label?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const map = useRef<MapLibre | null>(null);
+  const markers = useRef<Marker[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(0);
+  const latest = useRef({ zones, selected, onSelect, me, route, trace, traceColour, onPick });
+  const fitted = useRef("");
+  // The map's own listeners read the newest props through this. Declared first, so it runs before the drawing below.
+  useEffect(() => { latest.current = { zones, selected, onSelect, me, route, trace, traceColour, onPick }; });
+
+  // Create the map once; rebuild its layers whenever the style (light or dark) loads.
+  useEffect(() => {
+    let gone = false;
+    let observer: MutationObserver | undefined;
+    import("maplibre-gl").then(maplibre => {
+      if (gone || !box.current) return;
+      // Served from public/ (see scripts/copy-map-worker.mjs); the version busts old caches after an upgrade.
+      maplibre.setWorkerUrl(`/maplibre-gl-worker.mjs?v=${maplibre.getVersion()}`);
+      try {
+        const m = new maplibre.Map({ container: box.current, style: styleFor(document.documentElement.dataset.theme), center: lagos, zoom: 11, attributionControl: { compact: true }, cooperativeGestures: !latest.current.onPick });
+        map.current = m;
+        m.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
+        m.on("style.load", () => {
+          m.addSource("zones", { type: "geojson", data: empty });
+          m.addSource("route", { type: "geojson", data: empty });
+          m.addSource("trace", { type: "geojson", data: empty });
+          m.addSource("me", { type: "geojson", data: empty });
+          m.addLayer({ id: "zones-fill", type: "fill", source: "zones", paint: { "fill-color": ["get", "colour"], "fill-opacity": ["case", ["get", "selected"], 0.32, 0.18] } });
+          m.addLayer({ id: "zones-line", type: "line", source: "zones", paint: { "line-color": ["get", "colour"], "line-width": ["case", ["get", "selected"], 3, 1.5] } });
+          m.addLayer({ id: "trace", type: "line", source: "trace", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "colour"], "line-width": 5 } });
+          m.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#1d6fe0", "line-width": 4, "line-opacity": 0.85 } });
+          m.addLayer({ id: "me-accuracy", type: "fill", source: "me", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#1d6fe0", "fill-opacity": 0.12 } });
+          m.addLayer({ id: "me", type: "circle", source: "me", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 8, "circle-color": "#1d6fe0", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } });
+          setReady(n => n + 1);
+        });
+        m.on("click", (e: MapMouseEvent) => latest.current.onPick?.(e.lngLat.lat, e.lngLat.lng));
+        m.on("error", (e: ErrorEvent) => { if (!m.isStyleLoaded() && /style|webgl/i.test(String(e.error?.message))) setFailed(true); });
+        // Follow the page's light or dark choice.
+        observer = new MutationObserver(() => m.setStyle(styleFor(document.documentElement.dataset.theme)));
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      } catch { setFailed(true); }
+    }, () => setFailed(true));
+    return () => { gone = true; observer?.disconnect(); markers.current.forEach(mk => mk.remove()); map.current?.remove(); map.current = null; };
+  }, []);
+
+  // Draw the places, the route and your position.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || !box.current) return;
+    const { zones, selected, me, route, trace, traceColour } = latest.current;
+    const placed = zones.filter(z => z.lat !== null && z.lon !== null);
+    (m.getSource("zones") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: placed.map(z => ({
+      type: "Feature", properties: { colour: resolve(z.colour, box.current!), selected: z.idx === selected },
+      geometry: { type: "Polygon", coordinates: [circle(z.lat!, z.lon!, z.radius ?? 300)] },
+    })) });
+    (m.getSource("route") as GeoJSONSource | undefined)?.setData(route && route.length > 1 ? line(route) : empty);
+    (m.getSource("trace") as GeoJSONSource | undefined)?.setData(trace && trace.length > 1 ? { ...line(trace), properties: { colour: resolve(traceColour ?? "#f45d1e", box.current) } } : empty);
+    (m.getSource("me") as GeoJSONSource | undefined)?.setData(me ? { type: "FeatureCollection", features: [
+      { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circle(me.lat, me.lon, me.accuracy)] } },
+      { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [me.lon, me.lat] } },
+    ] } : empty);
+
+    import("maplibre-gl").then(maplibre => {
+      markers.current.forEach(mk => mk.remove());
+      markers.current = placed.map(z => {
+        const pin = document.createElement("button");
+        pin.type = "button";
+        pin.className = "rw-pin";
+        pin.setAttribute("aria-pressed", String(z.idx === selected));
+        pin.setAttribute("aria-label", `${z.label}, ${z.status}`);
+        pin.style.setProperty("--club", z.colour);
+        pin.innerHTML = "<b></b><span></span>";
+        pin.querySelector("b")!.textContent = z.initials;
+        pin.querySelector("span")!.textContent = z.label;
+        pin.addEventListener("click", e => { e.stopPropagation(); latest.current.onSelect(z.idx); });
+        // MapLibre positions the marker element with a transform, so the pin sits inside a plain wrapper.
+        const holder = document.createElement("div");
+        holder.className = "rw-marker";
+        holder.append(pin);
+        return new maplibre.Marker({ element: holder }).setLngLat([z.lon!, z.lat!]).addTo(m);
+      });
+    });
+
+    // Frame all the places once, and again whenever they move.
+    const key = placed.map(z => `${z.lat},${z.lon},${z.radius}`).join("|");
+    if (placed.length && key !== fitted.current) {
+      fitted.current = key;
+      import("maplibre-gl").then(maplibre => {
+        const bounds = new maplibre.LngLatBounds();
+        for (const z of placed) for (const p of circle(z.lat!, z.lon!, z.radius ?? 300)) bounds.extend(p);
+        m.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 });
+      });
+    }
+  }, [ready, zones, selected, me, route, trace, traceColour]);
+
+  // Keep you in view during an outing, and move to a searched place.
+  useEffect(() => { if (map.current && me) map.current.jumpTo({ center: [me.lon, me.lat] }); }, [me]);
+  useEffect(() => { if (map.current && focus) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 15 }); }, [focus]);
+
+  const unpinned = zones.filter(z => z.lat === null || z.lon === null);
+  return <div className="rw-realmap-wrap">
+    {failed
+      ? <p className="rw-realmap rw-map-failed" role="status">The map could not load on this device. The places are listed below.</p>
+      : <div ref={box} className="rw-realmap" role="region" aria-label={label}/>}
+    {(failed ? zones : unpinned).length > 0 && <div className="rw-ownplaces" role="group" aria-label={failed ? "Places" : "Places without a map pin"}>
+      {(failed ? zones : unpinned).map(z => <button type="button" key={z.idx} className="rw-ownpin" aria-pressed={z.idx === selected} aria-label={`${z.label}, ${z.status}`} onClick={() => onSelect(z.idx)}
+        style={{ ["--club" as string]: z.colour }}><b>{z.initials}</b><span>{z.label}</span></button>)}
+    </div>}
+  </div>;
+}

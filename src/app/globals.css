@@ -1,9 +1,3 @@
-/* Tailwind utilities for the Aceternity globe. No preflight, so the app's own styles stay as they are. */
-@layer theme, base, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
-@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
-@layer base { .tw { font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif } .tw h2, .tw p { margin-block: 0 } }
 
 /* One layer of tokens, one set of rules. Black surfaces, white actions, orange for the brand, seat colours for people. */
 *{box-sizing:border-box}
@@ -29,13 +23,13 @@ body{margin:0;background:var(--bg)}
 .rw-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
 .rw label{display:block;font-weight:500;font-size:14px;margin-bottom:14px}
-.rw input,.rw select,.rw button,.rw-button{font:inherit;font-size:16px;border-radius:var(--r);min-height:48px}
+.rw input,.rw select,.rw button:where(:not(.maplibregl-ctrl *)),.rw-button{font:inherit;font-size:16px;border-radius:var(--r);min-height:48px}
 .rw input,.rw select{display:block;width:100%;margin-top:6px;padding:10px 14px;background:var(--surface);color:var(--text);border:1px solid var(--edge);caret-color:var(--brand)}
 .rw input::placeholder{color:var(--muted)}
 .rw [aria-invalid=true]{border-color:var(--error);border-width:2px}
-.rw button,.rw a.rw-button{background:var(--text);color:var(--bg);border:1px solid var(--text);padding:10px 22px;font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s}
-.rw button:hover:not(:disabled),.rw a.rw-button:hover{background:var(--hover)}
-.rw button:disabled{opacity:.5;cursor:wait}
+.rw button:where(:not(.maplibregl-ctrl *)),.rw a.rw-button{background:var(--text);color:var(--bg);border:1px solid var(--text);padding:10px 22px;font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s}
+.rw button:where(:not(.maplibregl-ctrl *)):hover:not(:disabled),.rw a.rw-button:hover{background:var(--hover)}
+.rw button:where(:not(.maplibregl-ctrl *)):disabled{opacity:.5;cursor:wait}
 .rw button.rw-secondary{background:transparent;color:var(--text);border-color:var(--edge)}
 .rw button.rw-secondary:hover{background:var(--raised)}
 .rw button.rw-link{background:transparent;color:var(--text);border-color:transparent;text-decoration:underline;text-underline-offset:3px;padding:4px 2px;min-width:44px;min-height:44px}
@@ -54,8 +48,6 @@ body{margin:0;background:var(--bg)}
 .rw-hero button{padding-inline:32px}
 /* The 3D canvas leaves a margin around the sphere, so the box is wider than the column. */
 .rw-hero{overflow:clip}
-.rw-globe{display:block;position:relative;width:130%;margin-inline:-15%;aspect-ratio:1;justify-self:stretch}
-.rw-globe-wait{position:absolute;inset:12%;border-radius:50%;background:#0b0c10;box-shadow:0 0 40px rgb(139 147 167/.35)}
 .rw header nav{display:flex;align-items:center;gap:16px}
 .rw header nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--text);text-decoration:none;font-weight:500}
 .rw button.rw-theme{display:grid;place-items:center;width:44px;min-height:44px;padding:0;background:transparent;color:var(--text);border-color:var(--line)}
@@ -162,7 +154,6 @@ body{margin:0;background:var(--bg)}
   .rw-hero,.rw .rw-how,.rw-board{grid-template-columns:minmax(0,1fr)}
   .rw-hero{gap:8px;padding:28px 0 16px}
   .rw-hero p{font-size:17px;margin-bottom:20px}
-  .rw-globe{width:112%;margin-inline:-6%}
   .rw-how>div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}
   .rw-mapside{order:0}
   .rw-pin span{display:none}
@@ -191,20 +182,6 @@ body{margin:0;background:var(--bg)}
 }
 .rw-week p.rw-lead-gap { font-size: clamp(17px, 2vw, 21px); color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 6px; }
 
-/* Home: a playable place card in front of the globe. */
-/* The card hangs just south of Lagos, over the Gulf of Guinea, so Lagos and the lines into Nigeria stay in view. */
-.rw-stage{min-width:0}
-.rw .rw-demo{position:relative;z-index:1;width:min(400px,100%);margin:-58% auto 0;background:var(--bg);border-color:var(--edge)}
-.rw .rw-demo h2{font-size:28px}
-.rw-demo .rw-ranking{margin:14px 0 4px}
-.rw-demo .rw-actions button{flex:1 1 auto;padding-inline:14px}
-.rw-demo .rw-note{margin:12px 0 0;font-size:13px}
-.rw-demo[data-moment=took] .rw-target{font-size:18px}
-@media(prefers-reduced-motion:no-preference){
-  .rw-demo h2 circle{animation:rw-drop .6s cubic-bezier(.16,1,.3,1) both}
-  .rw-demo[data-moment=start] h2 circle{animation:none}
-  .rw-demo .rw-ranking li{transition:background-color .3s}
-}
 
 /* Invitation */
 .rw-invite-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start;padding-top:28px}
@@ -241,7 +218,73 @@ body{margin:0;background:var(--bg)}
 .rw-week .rw-lead-gap button.rw-link{font-size:16px;margin-left:4px;vertical-align:baseline;min-height:0}
 /* Phone overrides for the rules above; they must come after them. */
 @media(max-width:760px){
-  .rw .rw-demo{width:auto;margin-top:-50%}
   .rw-invite-grid{grid-template-columns:minmax(0,1fr);padding-top:16px}
   .rw-invite-map{position:static;order:-1}
+}
+
+/* Real map (MapLibre). Places are circles in the holder's colour; pins sit in plain wrappers MapLibre can move. */
+.rw-realmap-wrap{position:relative;min-width:0}
+.rw-realmap{height:clamp(300px,52vh,520px);border:1px solid var(--line);border-radius:var(--R);overflow:hidden;background:var(--surface)}
+.rw-map-failed{display:grid;place-items:center;padding:24px;text-align:center;color:var(--muted);margin:0}
+.rw .rw-marker .rw-pin{position:relative;transform:none;cursor:pointer;font:inherit;font-weight:700;font-size:13px}
+.rw .rw-marker .rw-pin b{font-weight:700}
+.rw .maplibregl-ctrl-attrib{font-size:11px}
+.rw .maplibregl-ctrl-group button{min-height:0}
+
+/* GPS first; typed distance tucked underneath and marked unverified. */
+.rw-gps{border-top:1px solid var(--line);padding-top:16px;margin-top:8px}
+.rw-gps>button{width:100%}
+.rw .rw-typed{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+.rw .rw-typed summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+.rw .rw-typed summary span{font-weight:400;font-size:14px;color:var(--muted)}
+.rw-board .rw-place .rw-typed form{border-top:0;padding-top:4px}
+.rw .rw-badge{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid var(--edge);border-radius:99px;font-size:12px;font-weight:600;color:var(--muted);vertical-align:middle}
+.rw .rw-badge.rw-verified{border-color:var(--text);color:var(--text)}
+.rw .rw-typed-share{display:block;font-size:12px;letter-spacing:0;color:var(--muted);font-weight:400;text-align:right}
+
+/* Live outing */
+.rw .rw-outing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(16px,3vw,32px);align-items:start;margin-top:20px}
+.rw-outing-stats{background:var(--surface);border:1px solid var(--line);border-radius:var(--R);padding:clamp(16px,2.4vw,26px)}
+.rw .rw-outing-total{margin:4px 0 8px;font-size:18px;color:var(--muted)}
+.rw-outing-total strong{display:block;font-size:clamp(56px,9vw,88px);line-height:1;letter-spacing:-.05em;color:var(--text);font-variant-numeric:tabular-nums}
+.rw .rw-outing-places{margin:12px 0 16px}
+.rw-outing .rw-actions button:first-child{flex:1}
+
+/* Nudge and alerts */
+.rw .rw-nudge{border:1px solid var(--brand);border-radius:var(--R);padding:clamp(16px,2.4vw,26px);margin-top:20px}
+.rw-nudge p{margin:4px 0 14px;color:var(--muted)}
+.rw .rw-alerts p{color:var(--muted);margin:4px 0 12px;max-width:60ch}
+
+/* Pinning your own places */
+.rw .rw-ownplace{border-left:2px solid var(--line);padding-left:14px;margin:-4px 0 12px}
+.rw .rw-pinmap{margin:8px 0 20px}
+.rw-pinmap>p{margin:0 0 10px}
+.rw-search{display:flex;gap:8px;margin-bottom:10px}
+.rw .rw-search input{margin:0;flex:1}
+.rw .rw-found{margin:0 0 10px}
+.rw .rw-found li{padding:2px 0}
+.rw-found button.rw-link{text-align:left}
+
+/* Home: a still map, no motion. */
+.rw .rw-still{margin:0;min-width:0}
+.rw-still figcaption{margin-top:8px}
+.rw-still-zone{fill-opacity:.28;stroke-width:3}
+.rw-still-label{position:absolute;transform:translate(-50%,calc(-100% - 14px));width:max-content;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12px;font-weight:600;line-height:1.3;pointer-events:none}
+.rw-still-label[data-end]{transform:translate(calc(-100% + 18px),calc(-100% - 14px))}
+.rw .rw-still-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 4px}
+.rw .rw-still-legend li{border:0;padding:0;font-size:15px;font-weight:500;justify-content:flex-start;gap:0}
+.rw .rw-proof{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;padding:16px 0}
+.rw-proof h2{font-size:clamp(28px,4vw,40px)}
+.rw-proof p{color:var(--muted);max-width:44ch}
+.rw-card{--bg:#fff;aspect-ratio:1;background:#fff;color:#0d0f12;border:1px solid var(--line);border-radius:var(--R);padding:9%;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;max-width:380px;width:100%;justify-self:center}
+.rw-card svg{margin-bottom:auto}
+.rw-card-who{color:#f45d1e;font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}
+.rw-card-place{font-size:clamp(38px,5.4vw,56px);line-height:1;letter-spacing:-.05em}
+.rw-card span{color:#5a616b;font-size:15px;margin-top:6px}
+.rw-card small{font-weight:700;margin-top:18px}
+
+@media(max-width:760px){
+  .rw .rw-outing,.rw .rw-proof{grid-template-columns:minmax(0,1fr)}
+  .rw-realmap{height:min(62vh,420px)}
+  .rw-still-label{font-size:11px;padding:1px 7px}
 }

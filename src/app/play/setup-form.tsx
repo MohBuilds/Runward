@@ -3,21 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import { createAuthClient } from "@neon/auth/next";
 import { ApiError } from "./client";
-import { landmarks } from "./places";
+import { landmarks, radii, type PlaceInput } from "./places";
+import RealMap from "./real-map";
 
 const authClient = createAuthClient();
 
-export type Draft = { name: string; nickname: string; places: string[]; custom: boolean[]; consent: boolean };
-export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(l => l.label), custom: [false, false, false], consent: false });
+export type Draft = { name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; consent: boolean };
+const fromLandmark = (l: (typeof landmarks)[number]): PlaceInput => ({ label: l.label, lat: l.lat, lon: l.lon, radius: l.radius });
+export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], consent: false });
 
 type Field = "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
 type Problem = { field: Field; message: string };
 
-function checkPlaces(places: string[]): Problem | null {
-  const labels = places.map(p => p.trim().toLowerCase());
+function checkPlaces(places: PlaceInput[]): Problem | null {
+  const labels = places.map(p => p.label.trim().toLowerCase());
   for (let i = 0; i < 3; i++) {
     if (!labels[i]) return { field: `place${i}` as Field, message: `Name place ${i + 1}.` };
     if (labels.indexOf(labels[i]) !== i) return { field: `place${i}` as Field, message: "You already chose this place. Pick a different one." };
+    if (places[i].lat === null) return { field: `place${i}` as Field, message: `Pin ${places[i].label.trim()} on the map, so GPS knows where it is.` };
   }
   return null;
 }
@@ -37,32 +40,110 @@ function feedback(problem: Problem | null) {
 }
 type Feedback = ReturnType<typeof feedback>;
 
-/** Three places: a built-in landmark (which gets a map pin) or the captain's own name for one. */
-function PlacePicker({ places, custom, onChange, invalid, message }: {
-  places: string[]; custom: boolean[]; onChange: (i: number, value: string, custom: boolean) => void;
-} & Feedback) {
-  return <>{[0, 1, 2].map(i => <div className="rw-placefield" key={i}>
-    <label>Place {i + 1}
-      <select name={custom[i] ? undefined : `place${i}`} value={custom[i] ? "" : places[i]}
-        onChange={e => onChange(i, e.target.value, !e.target.value)} {...(custom[i] ? {} : invalid(`place${i}` as Field))}>
-        {landmarks.map(l => <option key={l.label} value={l.label} disabled={places.some((p, j) => j !== i && p === l.label)}>{l.label}</option>)}
-        <option value="">Type my own place…</option>
-      </select>
-    </label>
-    {custom[i] && <label>Your name for place {i + 1}
-      <input name={`place${i}`} maxLength={40} value={places[i]} onChange={e => onChange(i, e.target.value, true)} autoFocus {...invalid(`place${i}` as Field)}/>
-      <span className="rw-note">It gets its own marker beside the map.</span>
-    </label>}
-    {message(`place${i}` as Field)}
-  </div>)}</>;
+type Found = { name: string; lat: number; lon: number };
+let lastSearch = 0;
+/**
+ * Place search through OpenStreetMap's Nominatim. Its policy allows at most one request a second
+ * for the whole app and no search-as-you-type, so this runs only on a tap, and waits its turn.
+ */
+async function searchPlaces(query: string): Promise<Found[]> {
+  const wait = lastSearch + 1100 - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastSearch = Date.now();
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=ng&viewbox=3.0,6.8,3.8,6.3&accept-language=en&q=${encodeURIComponent(query)}`;
+  const response = await fetch(url, { referrerPolicy: "strict-origin" });
+  if (!response.ok) throw new Error("Search is busy. Try again in a moment, or tap the map.");
+  return ((await response.json()) as { display_name: string; lat: string; lon: string }[])
+    .map(r => ({ name: r.display_name.split(",").slice(0, 2).join(",").trim(), lat: Number(r.lat), lon: Number(r.lon) }));
 }
 
+/**
+ * Three places: a built-in landmark, or any public place the captain names and pins on the map,
+ * with the size of the area around the pin where GPS distance counts.
+ */
+function PlacePicker({ places, custom, onChange, invalid, message }: {
+  places: PlaceInput[]; custom: boolean[]; onChange: (i: number, place: PlaceInput, custom: boolean) => void;
+} & Feedback) {
+  const [active, setActive] = useState(() => Math.max(0, custom.indexOf(true)));
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchProblem, setSearchProblem] = useState("");
+  const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
+  const anyCustom = custom.some(Boolean);
+  const pinning = custom[active] ? active : custom.indexOf(true);
+  const name = (i: number) => places[i].label.trim() || `place ${i + 1}`;
+
+  async function search() {
+    if (!query.trim()) return;
+    setSearching(true); setSearchProblem("");
+    try {
+      const results = await searchPlaces(query.trim());
+      setFound(results);
+      if (!results.length) setSearchProblem("Nothing found. Try another name, or tap the map.");
+    } catch (e) { setSearchProblem((e as Error).message || "Search is unavailable. Tap the map instead."); }
+    finally { setSearching(false); }
+  }
+  function pin(i: number, lat: number, lon: number, label?: string) {
+    const place = places[i];
+    onChange(i, { ...place, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, label: place.label.trim() ? place.label : (label ?? "").slice(0, 40) }, true);
+  }
+
+  return <>{[0, 1, 2].map(i => <div className="rw-placefield" key={i}>
+    <label>Place {i + 1}
+      <select name={custom[i] ? undefined : `place${i}`} value={custom[i] ? "" : places[i].label}
+        onChange={e => {
+          const l = landmarks.find(l => l.label === e.target.value);
+          if (l) onChange(i, fromLandmark(l), false);
+          else { onChange(i, { label: "", lat: null, lon: null, radius: 500 }, true); setActive(i); }
+        }} {...(custom[i] ? {} : invalid(`place${i}` as Field))}>
+        {landmarks.map(l => <option key={l.label} value={l.label} disabled={places.some((p, j) => j !== i && p.label === l.label)}>{l.label}</option>)}
+        <option value="">Another place, pinned on the map…</option>
+      </select>
+    </label>
+    {custom[i] && <div className="rw-ownplace">
+      <label>Name of place {i + 1}
+        <input name={`place${i}`} maxLength={40} value={places[i].label} placeholder="Ikoyi Club golf loop" onFocus={() => setActive(i)}
+          onChange={e => onChange(i, { ...places[i], label: e.target.value }, true)} {...invalid(`place${i}` as Field)}/>
+      </label>
+      <label>Area where distance counts
+        <select value={places[i].radius} onChange={e => onChange(i, { ...places[i], radius: Number(e.target.value) }, true)}>
+          {radii.map(r => <option key={r.metres} value={r.metres}>{r.label}</option>)}
+        </select>
+      </label>
+      <p className="rw-note">{places[i].lat === null ? "Not pinned yet." : "Pinned on the map."}{" "}
+        <button type="button" className="rw-link" aria-pressed={pinning === i} onClick={() => setActive(i)}>{pinning === i ? "Pinning this one now" : places[i].lat === null ? "Pin it" : "Move the pin"}</button></p>
+    </div>}
+    {message(`place${i}` as Field)}
+  </div>)}
+  {anyCustom && pinning >= 0 && <div className="rw-pinmap">
+    <p><strong>Pin {name(pinning)}:</strong> search, or tap the map where it is. Use a public spot, never a home.</p>
+    <div className="rw-search">
+      <input type="search" aria-label="Search for a place" placeholder="Search a park, estate or street" value={query}
+        onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); search(); } }}/>
+      <button type="button" className="rw-secondary" disabled={searching} onClick={search}>{searching ? "Searching…" : "Search"}</button>
+    </div>
+    {searchProblem && <p className="rw-problem" role="status">{searchProblem}</p>}
+    {found && found.length > 0 && <ul className="rw-found" aria-label="Search results">{found.map(f => <li key={`${f.lat},${f.lon}`}>
+      <button type="button" className="rw-link" onClick={() => { pin(pinning, f.lat, f.lon, f.name.split(",")[0]); setFocus({ lat: f.lat, lon: f.lon, zoom: 15 }); setFound(null); }}>{f.name}</button>
+    </li>)}</ul>}
+    <RealMap label="Map for pinning your places" selected={pinning} onSelect={setActive} focus={focus}
+      onPick={(lat, lon) => pin(pinning, lat, lon)}
+      zones={places.map((p, i) => ({ idx: i, label: p.label.trim() || `Place ${i + 1}`, lat: p.lat, lon: p.lon, radius: p.radius,
+        colour: i === pinning ? "#f45d1e" : "#848b95", initials: String(i + 1), status: p.lat === null ? "not pinned" : "pinned" }))}/>
+    <p className="rw-note">Place search by OpenStreetMap Nominatim.</p>
+  </div>}</>;
+}
+
+const asInput = (p: { label: string; lat: number | null; lon: number | null; radius: number | null }): PlaceInput => ({ label: p.label, lat: p.lat, lon: p.lon, radius: p.radius ?? 500 });
+
 /** Change the places before the season starts. Opens with the league's current three. */
-export function PlaceEditor({ current, onSave, onCancel }: {
-  current: string[]; onSave: (places: string[]) => Promise<void>; onCancel: () => void;
+export function PlaceEditor({ current, clearsHeadStart, onSave, onCancel }: {
+  current: { label: string; lat: number | null; lon: number | null; radius: number | null }[]; clearsHeadStart?: boolean;
+  onSave: (places: PlaceInput[]) => Promise<void>; onCancel: () => void;
 }) {
-  const [places, setPlaces] = useState(current);
-  const [custom, setCustom] = useState(() => current.map(p => !landmarks.some(l => l.label === p)));
+  const [places, setPlaces] = useState(() => current.map(asInput));
+  const [custom, setCustom] = useState(() => current.map(p => !landmarks.some(l => l.label === p.label)));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -78,15 +159,15 @@ export function PlaceEditor({ current, onSave, onCancel }: {
     setProblem(found);
     if (found) return;
     setBusy(true);
-    try { await onSave(places.map(p => p.trim())); }
+    try { await onSave(places.map(p => ({ ...p, label: p.label.trim() }))); }
     catch (e) { setProblem(fromServer(e)); setBusy(false); }
   }
 
   return <form ref={form} className="rw-editplaces" onSubmit={submit} noValidate aria-labelledby="edit-places-title">
     <h2 id="edit-places-title">Change your places</h2>
-    <p className="rw-note">Fixed once your first friend joins.</p>
+    <p className="rw-note">Fixed once your first friend joins.{clearsHeadStart && " Saving new places clears your head-start distance."}</p>
     <PlacePicker places={places} custom={custom} invalid={invalid} message={message} onChange={(i, value, own) => {
-      setPlaces(places.map((p, j) => j === i ? value : p)); setCustom(custom.map((c, j) => j === i ? own : c)); setProblem(null);
+      setPlaces(old => old.map((p, j) => j === i ? value : p)); setCustom(old => old.map((c, j) => j === i ? own : c)); setProblem(null);
     }}/>
     <div className="rw-actions">
       <button disabled={busy}>{busy ? "Saving…" : "Save places"}</button>
@@ -130,7 +211,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   }
 
   const set = (change: Partial<Draft>) => { onChange({ ...draft, ...change }); setProblem(null); };
-  const setPlace = (i: number, value: string, custom: boolean) =>
+  const setPlace = (i: number, value: PlaceInput, custom: boolean) =>
     set({ places: draft.places.map((p, j) => j === i ? value : p), custom: draft.custom.map((c, j) => j === i ? custom : c) });
   const { invalid, message } = feedback(problem);
 
@@ -143,14 +224,14 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
 
     {!joining && <fieldset>
       <legend>Three public places</legend>
-      <p className="rw-note">Your group contests these three all season. You can change them until your first friend joins. Use public spots, never a home.</p>
+      <p className="rw-note">Your group contests these three all season. GPS distance counts inside the area around each one. You can change them until your first friend joins. Use public spots, never a home.</p>
       <PlacePicker places={draft.places} custom={draft.custom} onChange={setPlace} invalid={invalid} message={message}/>
     </fieldset>}
 
     <div className="rw-terms">
       <h3>Before you {joining ? "join" : "create"}</h3>
       <ul>
-        <li>Players in this league see your nickname, your distances and the place names.</li>
+        <li>Players in this league see your nickname, your distances and the place names. Nobody sees where you are or your routes.</li>
         <li>{auth.data?.user ? "Sign in with this account on another device to reopen your leagues." : auth.isPending || auth.error ? "Guest places are saved in this browser. Account places follow your sign-in across devices." : "You’re playing as a guest. Sign in on this browser before clearing its data to keep your place."}</li>
         <li>A league nobody uses for 90 days is deleted.</li>
       </ul>

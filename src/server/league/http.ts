@@ -22,9 +22,9 @@ export function assertSameOrigin(request: NextRequest) {
   if (!origin || !URL.canParse(origin) || !hosts.includes(new URL(origin).host)) throw new AppError(403, "origin", "Request blocked.");
 }
 
-export async function readBody(request: NextRequest): Promise<Record<string, unknown>> {
+export async function readBody(request: NextRequest, limit = 4096): Promise<Record<string, unknown>> {
   const raw = await request.text();
-  if (raw.length > 4096) throw new AppError(413, "too_large", "Request too large.");
+  if (raw.length > limit) throw new AppError(413, "too_large", "Request too large.");
   try {
     const body: unknown = JSON.parse(raw || "{}");
     if (body && typeof body === "object" && !Array.isArray(body)) return body as Record<string, unknown>;
