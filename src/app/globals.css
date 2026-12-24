@@ -40,29 +40,12 @@ body{margin:0;background:var(--bg)}
 /* Home */
 .rw-open{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
 .rw a.rw-button{display:inline-flex;align-items:center;justify-content:center;flex:0 1 auto;text-decoration:none;text-align:center}
-.rw-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;padding:clamp(24px,6vw,72px) 0}
-.rw .rw-hero h1{font-size:clamp(52px,8.4vw,104px);line-height:.95;letter-spacing:-.06em;margin:0 0 24px}
-.rw-hero h1 span{color:var(--brand)}
-.rw-hero p{font-size:19px;color:var(--muted);max-width:30ch;margin:0 0 28px}
-.rw-hero .rw-note{font-size:14px;max-width:none;margin:18px 0 0}
-.rw-hero button{padding-inline:32px}
-/* The 3D canvas leaves a margin around the sphere, so the box is wider than the column. */
-.rw-hero{overflow:clip}
 .rw header nav{display:flex;align-items:center;gap:16px}
 .rw header nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--text);text-decoration:none;font-weight:500}
 .rw button.rw-theme{display:grid;place-items:center;width:44px;min-height:44px;padding:0;background:transparent;color:var(--text);border-color:var(--line)}
 .rw button.rw-theme:hover:not(:disabled){background:var(--raised)}
-.rw .rw-close{text-align:center;padding:56px 0 16px}
-.rw .rw-close h2{font-size:clamp(32px,5vw,56px);letter-spacing:-.05em}
-.rw-close p{color:var(--muted);margin:0 0 24px}
 .rw .rw-wide{width:100%}
 .rw-or{text-align:center;color:var(--muted);font-size:14px}
-.rw .rw-how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line);margin-top:0}
-.rw-how>div{padding:28px 24px 28px 0}
-.rw-how>div+div{border-left:1px solid var(--line);padding-left:24px}
-.rw-how svg{display:block;margin-bottom:14px}
-.rw .rw-how h2{font-size:19px;margin:0 0 6px}
-.rw-how p{margin:0;color:var(--muted);font-size:15px}
 
 /* Forms */
 .rw .rw-form{max-width:560px;margin-inline:auto}
@@ -151,10 +134,6 @@ body{margin:0;background:var(--bg)}
 }
 
 @media(max-width:760px){
-  .rw-hero,.rw .rw-how,.rw-board{grid-template-columns:minmax(0,1fr)}
-  .rw-hero{gap:8px;padding:28px 0 16px}
-  .rw-hero p{font-size:17px;margin-bottom:20px}
-  .rw-how>div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}
   .rw-mapside{order:0}
   .rw-pin span{display:none}
   .rw .rw-pin[aria-pressed=true] span{display:block}
@@ -265,26 +244,66 @@ body{margin:0;background:var(--bg)}
 .rw .rw-found li{padding:2px 0}
 .rw-found button.rw-link{text-align:left}
 
-/* Home: a still map, no motion. */
-.rw .rw-still{margin:0;min-width:0}
-.rw-still figcaption{margin-top:8px}
-.rw-still-zone{fill-opacity:.28;stroke-width:3}
-.rw-still-label{position:absolute;transform:translate(-50%,calc(-100% - 14px));width:max-content;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12px;font-weight:600;line-height:1.3;pointer-events:none}
-.rw-still-label[data-end]{transform:translate(calc(-100% + 18px),calc(-100% - 14px))}
-.rw .rw-still-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 4px}
-.rw .rw-still-legend li{border:0;padding:0;font-size:15px;font-weight:500;justify-content:flex-start;gap:0}
-.rw .rw-proof{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;padding:16px 0}
-.rw-proof h2{font-size:clamp(28px,4vw,40px)}
-.rw-proof p{color:var(--muted);max-width:44ch}
-.rw-card{--bg:#fff;aspect-ratio:1;background:#fff;color:#0d0f12;border:1px solid var(--line);border-radius:var(--R);padding:9%;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;max-width:380px;width:100%;justify-self:center}
-.rw-card svg{margin-bottom:auto}
-.rw-card-who{color:#f45d1e;font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}
-.rw-card-place{font-size:clamp(38px,5.4vw,56px);line-height:1;letter-spacing:-.05em}
-.rw-card span{color:#5a616b;font-size:15px;margin-top:6px}
-.rw-card small{font-weight:700;margin-top:18px}
 
 @media(max-width:760px){
-  .rw .rw-outing,.rw .rw-proof{grid-template-columns:minmax(0,1fr)}
+  .rw .rw-outing{grid-template-columns:minmax(0,1fr)}
   .rw-realmap{height:min(62vh,420px)}
-  .rw-still-label{font-size:11px;padding:1px 7px}
 }
+
+/* The season opener pairs editorial type with a printed race bib. */
+.season-cover {
+  display:grid;
+  grid-template-columns:1.15fr 1fr;
+  align-items:center;
+  gap:clamp(24px,6vw,84px);
+  padding:clamp(42px,7vw,90px) 0;
+}
+.season-label,.bib-top,.bib-foot,.season-guide small {
+  font:600 .76rem/1.5 ui-monospace,Consolas,monospace;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+}
+.season-intro .season-label {margin:0 0 20px;color:var(--muted)}
+.rw .season-intro h1 {font-size:clamp(60px,8vw,98px);line-height:.93;letter-spacing:-.07em;margin:0}
+.season-intro h1 em {font-family:Georgia,serif;font-weight:400}
+.season-intro>p:not(.season-label) {max-width:38ch;font-size:clamp(17px,2vw,20px);color:var(--muted);margin:24px 0}
+.season-intro button span {margin-left:22px}
+.season-intro small {display:block;margin-top:12px;color:var(--muted)}
+.season-bib {
+  --bg:#ff7137;
+  background:#ff7137;
+  color:#191813;
+  border-radius:8px;
+  transform:rotate(2deg);
+  margin:8px;
+  padding:clamp(20px,3vw,36px);
+  box-shadow:4px 6px 0 var(--raised);
+}
+.bib-top,.bib-foot {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bib-top {border-bottom:2px solid currentColor;padding-bottom:14px}
+.bib-distance {display:flex;flex-direction:column;align-items:center;padding:22px 0 30px}
+.bib-distance strong {font:900 clamp(108px,15vw,195px)/.85 system-ui,sans-serif;letter-spacing:-.055em;padding-right:.055em}
+.bib-distance span {font:italic 32px/1 Georgia,serif}
+.bib-foot {border-top:2px dashed currentColor;padding-top:16px;letter-spacing:.03em}
+.rw .season-guide {margin:0;border-top:2px solid var(--text);padding-top:28px}
+.season-guide h2 {font-size:clamp(30px,4vw,48px)}
+.rw .season-guide ol {margin:28px 0 16px}
+.rw .season-guide li {display:grid;grid-template-columns:minmax(160px,1fr) 2fr;align-items:baseline;padding:24px 0}
+.season-guide small,.season-guide p {color:var(--muted)}
+.rw .season-guide h3 {font-size:clamp(23px,3vw,32px)}
+.season-guide li p {max-width:55ch;margin:6px 0 0}
+@media(max-width:700px) {
+  .season-cover {grid-template-columns:minmax(0,1fr);padding:36px 0;gap:28px}
+  .season-bib {width:min(92%,355px);justify-self:center}
+  .bib-distance {flex-direction:row;justify-content:center;align-items:baseline;gap:12px;padding:18px 0}
+  .rw .season-guide li {grid-template-columns:1fr;gap:6px}
+}
+@media (display-mode: standalone) { .rw-install { display: none; } }
+
+/* Phone recorder: a quiet disclosure under the GPS button, like typed distance. */
+.rw .rw-recorder{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+.rw .rw-recorder summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+.rw .rw-recorder summary span{font:600 .72rem/1.5 ui-monospace,Consolas,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.rw .rw-recorder-steps li{justify-content:flex-start;gap:14px}
+.rw-recorder-steps li>span{font:600 .76rem/1 ui-monospace,Consolas,monospace;color:var(--muted)}
+.rw-code{font:700 1.05em ui-monospace,Consolas,monospace;letter-spacing:.08em;color:var(--text)}

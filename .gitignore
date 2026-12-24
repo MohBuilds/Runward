@@ -53,3 +53,8 @@ artifacts/
 
 # Copied from node_modules on every dev and build (scripts/copy-map-worker.mjs)
 /public/maplibre-gl-worker.mjs
+
+# Native projects are generated from recorder/app.json by Expo prebuild.
+/recorder/android/
+/recorder/ios/
+/recorder/.expo/

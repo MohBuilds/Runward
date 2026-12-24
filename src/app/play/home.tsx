@@ -8,7 +8,6 @@ import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
 import { emptyDraft, SetupForm } from "./setup-form";
 import { Shell } from "./shell";
-import { StillMap } from "./still-map";
 
 const inviteKey = "whorunshere.invite";
 type League = { id: string; name: string };
@@ -36,8 +35,11 @@ export default function Home() {
 
   const pending = useRef<Promise<void> | null>(null);
   // One session request at a time: two at once would give this browser two guest identities.
-  const session = useCallback(() => pending.current ??= api<{ leagues: League[] }>("/session", "POST", {})
-    .then(result => { setLeagues(result.leagues); })
+  const session = useCallback(() => pending.current ??= api<{ leagues: League[]; origin: string | null }>("/session", "POST", {})
+    .then(result => {
+      sessionStorage.setItem("whorunshere.origin", result.origin || location.origin);
+      setLeagues(result.leagues);
+    })
     .catch(e => { pending.current = null; throw e; }), []);
   const connect = useCallback(async () => {
     setError("");
@@ -46,8 +48,8 @@ export default function Home() {
   }, [session]);
 
   useEffect(() => {
-    const start = setTimeout(() => { setInvite(readInvite()); connect(); });
-    const onHash = () => setInvite(readInvite());
+    const start = setTimeout(() => { setInvite(readInvite()); setStarting(location.hash === "#start"); connect(); });
+    const onHash = () => { setInvite(readInvite()); setStarting(location.hash === "#start"); };
     addEventListener("hashchange", onHash);
     return () => { clearTimeout(start); removeEventListener("hashchange", onHash); };
   }, [connect]);
@@ -81,7 +83,7 @@ export default function Home() {
       {problem}
       <InviteView token={invite} draft={draft} onChange={setDraft} onSubmit={submit} onDrop={dropInvite}/>
     </> : starting ? <section className="rw-form">
-      <button type="button" className="rw-link" onClick={() => setStarting(false)}>← Back</button>
+      <button type="button" className="rw-link" onClick={() => { history.replaceState(null, "", location.pathname + location.search); setStarting(false); }}>← Home</button>
       <h1 ref={heading} tabIndex={-1}>Start a league</h1>
       {problem}
       <SetupForm joining={false} draft={draft} onChange={setDraft} onSubmit={submit}/>
@@ -90,33 +92,28 @@ export default function Home() {
         {leagues.map(l => <Link key={l.id} className="rw-button" href={`/play/leagues/${l.id}`}>Open {l.name}</Link>)}
       </nav>}
       {problem}
-      <div className="rw-hero">
-        <div>
-          <h1>Who runs your park<span>?</span></h1>
-          <p>Pick three places with friends. Walk or run there with GPS on. Whoever covers the most distance at a place this week holds it.</p>
-          <button type="button" onClick={() => { track("start_clicked"); setStarting(true); }}>Start a league</button>
-          <p className="rw-note">2–4 friends · 4 weeks · Free in your browser</p>
+      <div className="season-cover">
+        <div className="season-intro">
+          <p className="season-label">A walking &amp; running league for friends</p>
+          <h1>Who runs<br/><em>your park?</em></h1>
+          <p>Challenge your friends to claim three local spots. Walk or run the furthest at a place this week to hold it.</p>
+          <button type="button" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
+          <small>2–4 players · Free in your browser</small>
         </div>
-        <StillMap/>
+        <aside className="season-bib" aria-label="Season format">
+          <div className="bib-top"><Mark size={32} dot="currentColor"/><strong>Season pass</strong></div>
+          <div className="bib-distance"><strong>04</strong><span>weeks</span></div>
+          <div className="bib-foot"><span>Three local places</span><b>One league</b></div>
+        </aside>
       </div>
-      <section className="rw-how" aria-label="How it works">
-        <div><Mark size={40} dot="var(--unheld)"/><h2>Pick three places</h2><p>Parks, campuses, estates or a street loop you already use. Pin them on the map and invite your friends with one link.</p></div>
-        <div><Mark size={40} dot="#2f86ea"/><h2>Walk or run there</h2><p>Start a GPS outing and move. Only distance inside a place’s area counts, and every kilometre counts the same at any pace.</p></div>
-        <div><Mark size={40}/><h2>Hold it for a point</h2><p>Go further than the leader to take a place. Hold it when the week closes for a point. Most points after four weeks wins.</p></div>
-      </section>
-      <section className="rw-proof" aria-labelledby="proof-title">
-        <div>
-          <h2 id="proof-title">Take a place, tell the group</h2>
-          <p>Every takeover makes a picture for your WhatsApp group or status. Your friends get an alert, and a reminder the day before each week closes.</p>
-          <p className="rw-note">Nobody sees where you are. Your friends see distances, never your route.</p>
-        </div>
-        <div className="rw-card" role="img" aria-label="Example takeover picture: You hold Freedom Park. Walk or run further to take it back.">
-          <Mark size={64} dot="#f45d1e"/>
-          <strong className="rw-card-who">You hold</strong>
-          <strong className="rw-card-place">Freedom Park</strong>
-          <span>Walk or run further to take it back.</span>
-          <small>Who Runs Here</small>
-        </div>
+      <section className="season-guide" aria-labelledby="season-guide-title">
+        <h2 id="season-guide-title">How a season unfolds</h2>
+        <ol>
+          <li><small>Before you head out</small><div><h3>Pick your places.</h3><p>Choose three public spots you already visit. Send one invite link to the friends you want to challenge.</p></div></li>
+          <li><small>On your next outing</small><div><h3>Take the long loop.</h3><p>Start a GPS outing. Every kilometre inside a spot counts at any pace. Go further there than anyone else this week and you take the lead.</p></div></li>
+          <li><small>At the weekly close</small><div><h3>Hold the park.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
+        </ol>
+        <p className="rw-note">Your friends see your distances. Your route stays private.</p>
       </section>
     </>}
   </Shell>;

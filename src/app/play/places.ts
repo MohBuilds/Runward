@@ -12,3 +12,23 @@ export const radii = [{ metres: 250, label: "Small (250 m around the pin)" }, { 
 
 /** A place as the setup form sends it. A pin is required for GPS; without one only typed distance counts. */
 export type PlaceInput = { label: string; lat: number | null; lon: number | null; radius: number };
+
+export const cityPlaces: Record<string, typeof landmarks> = {
+  Lagos: landmarks,
+  London: [
+    { label: "Regent’s Park", lat: 51.5313, lon: -0.1569, radius: 500 },
+    { label: "Hyde Park", lat: 51.5073, lon: -0.1657, radius: 500 },
+    { label: "St James’s Park", lat: 51.5025, lon: -0.1322, radius: 250 },
+    { label: "Green Park", lat: 51.5044, lon: -0.1435, radius: 250 },
+  ],
+};
+
+export async function suggestPlaces(city: string): Promise<typeof landmarks> {
+  const preset = Object.keys(cityPlaces).find(name => name.toLowerCase() === city.toLowerCase());
+  if (preset) return cityPlaces[preset];
+
+  const response = await fetch("/api/play/city?" + new URLSearchParams({ city }));
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message || "City search is unavailable. Try again.");
+  return result.places;
+}

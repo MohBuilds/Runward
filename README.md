@@ -28,6 +28,9 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 | `npm run db:cleanup` | Delete expired data |
 | `npm run stats -- 28` | Funnel and week-2 return for the last N days |
 
+## Phone recorder
+`recorder/` is the Expo app for recording with the screen locked (see `docs/architecture.md`). From `recorder/`: `npm install`, then `npx expo run:android` or `npx expo run:ios` for a device build, and `npm run bundle` to check the JavaScript compiles. It talks to `https://who-runs-here.vercel.app` unless `EXPO_PUBLIC_LEAGUE_ORIGIN` is set at build time. Set `NEXT_PUBLIC_RECORDER_URL` on Vercel to the install link (TestFlight, Play testing or an APK) to show it on league boards.
+
 ## Docs
 
 - [Setup, phones and deployment](docs/setup.md)

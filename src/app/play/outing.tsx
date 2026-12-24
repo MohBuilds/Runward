@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GPS, inside, metresBetween, zoneDistances, type Fix, type Zone } from "@/server/league/rules";
 import { api, km, requestId } from "./client";
 import RealMap, { type MapZone } from "./real-map";
@@ -35,7 +35,7 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<GeolocationPosition | null>(null);
   const [selected, setSelected] = useState(0);
-  const lock = useRef<WakeLockSentinel | null>(null);
+  const [screenAwake, setScreenAwake] = useState(false);
 
   // Keep every reading, thinned: a new one when you have moved 3 m or 15 seconds have passed.
   useEffect(() => {
@@ -51,23 +51,38 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
         return next;
       });
     }, error => setProblem(error.code === error.PERMISSION_DENIED
-      ? "Location is blocked for this site. Allow it in your browser settings, or type your distance instead."
+      ? "Location is blocked for this site. Allow location in your browser settings to record this outing."
       : "Looking for a GPS signal. Go outside, away from tall buildings."), { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 });
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => { navigator.geolocation.clearWatch(watch); clearInterval(tick); };
   }, [league]);
 
   // Keep the screen on: most phones stop sending GPS to a page once the screen goes off.
-  const keepAwake = useCallback(async () => {
-    try { lock.current = await navigator.wakeLock?.request("screen") ?? null; } catch {}
-  }, []);
   useEffect(() => {
+    let active = true;
+    let lock: WakeLockSentinel | null = null;
+    async function keepAwake() {
+      if (!navigator.wakeLock || document.hidden) return;
+      try {
+        const next = await navigator.wakeLock.request("screen");
+        if (!active) { await next.release(); return; }
+        lock = next;
+        setScreenAwake(!next.released);
+        next.addEventListener("release", () => {
+          if (active && lock === next) setScreenAwake(false);
+        }, { once: true });
+      } catch { if (active) setScreenAwake(false); }
+    }
     const start = setTimeout(keepAwake);
-    const onVisible = () => { if (document.visibilityState === "visible") { keepAwake(); setGap(true); } };
+    const onVisible = () => { if (!document.hidden) { keepAwake(); setGap(true); } };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { clearTimeout(start); document.removeEventListener("visibilitychange", onVisible); lock.current?.release().catch(() => {}); };
-  }, [keepAwake]);
-
+    return () => {
+      active = false;
+      clearTimeout(start);
+      document.removeEventListener("visibilitychange", onVisible);
+      lock?.release().catch(() => {});
+    };
+  }, []);
   const { metres } = useMemo(() => zoneDistances(outing.fixes, zones), [outing.fixes, zones]);
   const total = metres.reduce((a, b) => a + b, 0);
   const seconds = Math.max(0, Math.round((now - outing.started) / 1000));
@@ -78,7 +93,7 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
   const route = useMemo(() => outing.fixes.map(f => [f[0] / 1e5, f[1] / 1e5] as [number, number]), [outing.fixes]);
 
   async function finish() {
-    if (outing.fixes.length < 2) { setProblem("No GPS readings yet, so there is nothing to save."); return; }
+    if (outing.fixes.length < 2) { setProblem("Walk a little further with this screen open so GPS can measure your distance."); return; }
     setBusy(true); setProblem("");
     try {
       const result = await api<Saved>(`/leagues/${league}/outings`, "POST", { submissionId: outing.submissionId, ...week, fixes: outing.fixes });
@@ -108,7 +123,7 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
         <button type="button" disabled={busy} onClick={finish}>{busy ? "Saving…" : "Finish and save"}</button>
         <button type="button" className="rw-secondary" disabled={busy} onClick={discard}>Discard</button>
       </div>
-      <p className="rw-note">Keep this screen open while you move. Only you see your position and route; your friends see the distance.</p>
+      <p className="rw-note">{screenAwake ? "Keeping your screen awake." : "Keep your phone unlocked."} Leave this outing open while you move. Locking your phone or switching apps can interrupt GPS.</p>
     </div>
     <RealMap zones={mapZones} selected={selected} onSelect={setSelected} label="Map of your outing"
       me={last ? { lat: last.coords.latitude, lon: last.coords.longitude, accuracy: Math.min(last.coords.accuracy, 200) } : null}
