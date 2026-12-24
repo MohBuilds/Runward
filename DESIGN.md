@@ -20,7 +20,7 @@ Actions are filled with the text colour (black in light, white in dark), so a bu
 
 ## Style: the season look (keep this going forward)
 The house style is a printed race-day programme: editorial headlines, small monospace labels, and an orange race bib. New screens, the phone recorder and share pictures follow it.
-- **Headline with a serif turn:** a heavy Geist line, then the payoff in Georgia italic at weight 400 (`Who runs` / *`your park?`*). Use the turn once per screen, on the words that matter.
+- **Headline with a serif turn:** a heavy Geist line, then the payoff in Georgia italic at weight 400 (`Who runs` / *`your side of Lagos?`*). Use the turn once per screen, on the words that matter.
 - **Monospace labels:** `ui-monospace`, 600, about .76rem, uppercase, tracking .09em, muted. For kickers ("A walking & running league for friends"), step counters ("Step 1 of 2"), timeline labels and small tags ("phone app").
 - **The race bib** (`.season-bib`): orange `#ff7137` card with ink `#191813`, radius 8px, turned 2°, a solid offset shadow `4px 6px 0 var(--raised)` (the one shadow allowed besides map pins). A solid rule under its top row, a dashed rule above its foot, one huge number in the middle (900 weight) with an italic serif unit ("04 *weeks*"). Use it for the one number that defines a screen: the season length, an outing's timer in the recorder.
 - **Timelines** (`.season-guide`): a 2px rule in the text colour above the section, then rows with a monospace "when" label on the left and a headline plus muted sentence on the right. Stacks on phones.
