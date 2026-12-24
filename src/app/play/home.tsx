@@ -103,8 +103,8 @@ export default function Home() {
       <div className="season-cover">
         <div className="season-intro">
           <p className="season-label">A walking &amp; running league for friends</p>
-          <h1>Who runs<br/><em>your park?</em></h1>
-          <p>Challenge your friends to claim three parts of town. Walk or run the furthest in one this week to hold it.</p>
+          <h1>Who runs<br/><em>your side of Lagos?</em></h1>
+          <p>West, Mainland or Island: walk or run the furthest in an area this week and it’s yours, until a friend takes it.</p>
           <button type="button" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
           <small>2–10 players · Free in your browser</small>
           {!!leagues?.length && <p><Link href="/leagues">Go to my leagues →</Link></p>}
@@ -120,7 +120,7 @@ export default function Home() {
         <ol>
           <li><small>Before you head out</small><div><h3>Start your league.</h3><p>In Lagos you play for West, Mainland and Island; elsewhere choose three public spots. Send one invite link to the friends you want to challenge.</p></div></li>
           <li><small>On your next outing</small><div><h3>Take the long loop.</h3><p>Start a GPS outing. Every kilometre inside a spot counts at any pace. Go further there than anyone else this week and you take the lead.</p></div></li>
-          <li><small>At the weekly close</small><div><h3>Hold the park.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
+          <li><small>At the weekly close</small><div><h3>Hold your ground.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
         </ol>
         <p className="rw-note">Your friends see your distances. Your route stays private.</p>
       </section>
