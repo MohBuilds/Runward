@@ -54,7 +54,8 @@ export function parseMetres(km: unknown) {
 
 /** One GPS reading: latitude and longitude ×100 000 (whole numbers), seconds since the outing began, accuracy in metres. */
 export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number];
-export type Zone = { lat: number; lon: number; radius: number };
+/** Where distance counts: a circle around a pin, or a drawn shape (then the pin only labels it). */
+export type Zone = { lat: number; lon: number; radius: number; polygon?: [lat: number, lon: number][] };
 
 export const GPS = {
   /** Readings less precise than this are ignored. */
@@ -76,7 +77,29 @@ export function metresBetween(lat1: number, lon1: number, lat2: number, lon2: nu
   return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-export const inside = (zone: Zone, lat: number, lon: number) => metresBetween(zone.lat, zone.lon, lat, lon) <= zone.radius;
+export function inside(zone: Zone, lat: number, lon: number) {
+  if (!zone.polygon) return metresBetween(zone.lat, zone.lon, lat, lon) <= zone.radius;
+  // A ray cast east crosses the edge an odd number of times from inside.
+  let within = false;
+  zone.polygon.forEach(([aLat, aLon], i) => {
+    const [bLat, bLon] = zone.polygon![(i + 1) % zone.polygon!.length];
+    if ((aLat > lat) !== (bLat > lat) && lon < aLon + (bLon - aLon) * (lat - aLat) / (bLat - aLat)) within = !within;
+  });
+  return within;
+}
+
+/** Metres to the nearest edge of a zone, or 0 when inside it. */
+export function distanceTo(zone: Zone, lat: number, lon: number) {
+  if (inside(zone, lat, lon)) return 0;
+  if (!zone.polygon) return metresBetween(zone.lat, zone.lon, lat, lon) - zone.radius;
+  const scale = Math.cos(lat * Math.PI / 180);
+  return Math.min(...zone.polygon.map(([aLat, aLon], i) => {
+    const [bLat, bLon] = zone.polygon![(i + 1) % zone.polygon!.length];
+    const x = (bLon - aLon) * scale, y = bLat - aLat;
+    const t = Math.max(0, Math.min(1, (((lon - aLon) * scale) * x + (lat - aLat) * y) / (x * x + y * y)));
+    return metresBetween(lat, lon, aLat + y * t, aLon + (bLon - aLon) * t);
+  }));
+}
 
 type Reading = { lat: number; lon: number; t: number; acc: number };
 

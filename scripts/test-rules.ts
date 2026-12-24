@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { zoneDistances, parseFixes, metresBetween, type Fix } from "../src/server/league/rules.ts";
+import { inside, zoneDistances, parseFixes, metresBetween, type Fix } from "../src/server/league/rules.ts";
 
 // GPS rules on synthetic walks: what counts, and what must not (drift, cars, weak signal, spikes). No database needed.
 const park = { lat: 6.4493, lon: 3.3963, radius: 250 };
@@ -28,5 +28,7 @@ assert.equal(zoneDistances(walk(-300, 600, 1.4, 5, 80), [park]).metres[0], 0, "w
 const spiky = walk(-200, 400); spiky[30] = [spiky[30][0] + 2000, spiky[30][1], spiky[30][2], 8];
 assert.equal(zoneDistances(spiky, [park]).metres[0], zoneDistances(walk(-200, 400), [park]).metres[0], "spike ignored");
 assert.equal(parseFixes([[1, 2, 3]]), null); assert.equal(parseFixes([[1, 2, 5, 4], [1, 2, 3, 4]]), null, "time goes back");
+// A drawn area counts what is inside its edges, not what is near its pin.
+const square = { lat: 6.5, lon: 3.3, radius: 0, polygon: [[6.49, 3.29], [6.51, 3.29], [6.51, 3.31], [6.49, 3.31]] as [number, number][] };
+assert.ok(inside(square, 6.505, 3.309) && !inside(square, 6.505, 3.311) && !inside(square, 6.52, 3.3));
 console.log("rules ok");
-

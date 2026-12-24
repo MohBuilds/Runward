@@ -12,9 +12,9 @@ The name is a question, so the mark is one: a question mark drawn as two running
 - **Theme switch**: a sun and moon pill in the header.
 
 ## Colour (light by default, dark by choice)
-Tokens live in `src/app/globals.css`. Light: page `#fff`, text `#0d0f12`, muted `#565d67`, brand `#f45d1e`, focus `#1d6fe0`, error `#b3261e`. Dark (`data-theme=dark`): page `#07080a`, text `#f4f5f6`, brand `#ff6a2b`. The switch is the half-moon button in the header; the choice is remembered.
+Tokens live in `src/app/globals.css`. Light: page `#fff`, text `#0d0f12`, muted `#565d67`, brand `#f45d1e`, focus `#1d6fe0`, error `#b3261e`. Dark (`data-theme=dark`): page `#07080a`, text `#f4f5f6`, brand `#ff6a2b`. The sun and moon switch is in the header menu and in Settings; the choice is remembered.
 
-Seats, in join order: `#f45d1e`, `#2f86ea`, `#9b5de5`, `#d19a00`. Unheld: `var(--unheld)`. Colour never carries meaning alone: a name or status text sits beside it.
+Seats, in join order (ten players at most): `#f45d1e`, `#2f86ea`, `#9b5de5`, `#d19a00`, `#1f9d6b`, `#e0457b`, `#0f9bb0`, `#7a8a1f`, `#8a5a44`, `#5b63d3`. Unheld: `var(--unheld)`. Colour never carries meaning alone: a name or status text sits beside it.
 
 Actions are filled with the text colour (black in light, white in dark), so a button is never mistaken for a player.
 
@@ -47,8 +47,9 @@ Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the 
 - **Share picture** (`share-card.ts`): 1080×1080, mark, holder, place. The home page shows a static copy of it.
 
 - **Faces**: a round photo ringed in the player's colour, their initial when there is none. On the map the holder's face is the pin and the others chasing that place sit small beside it. A face marks a place someone holds or contests, never where they are.
-- **League page**: the week (with a week bib showing time left, desktop only), a card for each player, then the map and the place card. On phones it is one column, map first.
-- **Account menu**: the face at the top right opens Profile, Settings and Sign out. Guests see a Sign in pill.
+- **League page**: name and Settings, one headline, the map beside the place card (map first and alone on phones), then the players with who is active this week. Anything set once lives in league settings, not here.
+- **Lagos areas**: West, Mainland and Island are drawn shapes. A crowded pin shows three chasers and a count.
+- **Header menu**: the brand always opens the introduction. One menu holds My leagues, Profile, Settings, light or dark and Sign out; guests also see a Sign in pill.
 - **Settings**: one row per thing (photo, name, password, appearance, alerts, your data), label on the left, stacked on phones.
 
 ## Words

@@ -6,12 +6,16 @@ import { ApiError } from "./client";
 import { cityPlaces, suggestPlaces, landmarks, radii, type PlaceInput } from "./places";
 import { PhotoPicker } from "./avatar";
 import RealMap from "./real-map";
+import { lagosAreas } from "./areas";
 
 const authClient = createAuthClient();
 
 export type Draft = { photo: string; city: string; suggestedCity: string; options: typeof landmarks; name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
 const fromLandmark = (l: (typeof landmarks)[number]): PlaceInput => ({ label: l.label, lat: l.lat, lon: l.lon, radius: l.radius });
-export const emptyDraft = (): Draft => ({ photo: "", city: "", suggestedCity: "", options: landmarks, name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
+export const emptyDraft = (): Draft => ({ photo: "", city: "Lagos", suggestedCity: "", options: landmarks, name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
+
+/** A Lagos league plays for the three built-in areas, so there are no places to choose. */
+export const playsAreas = (draft: Draft) => draft.city.trim().toLowerCase() === "lagos";
 
 type Field = "city" | "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
 type Problem = { field: Field; message: string };
@@ -29,7 +33,7 @@ function checkPlaces(places: PlaceInput[]): Problem | null {
 function check(draft: Draft, joining: boolean): Problem | null {
   if (!joining && !draft.name.trim()) return { field: "name", message: "Give your league a name." };
   if (!draft.nickname.trim()) return { field: "nickname", message: "Enter the nickname your friends will see." };
-  if (!joining) { const found = checkPlaces(draft.places); if (found) return found; }
+  if (!joining && !playsAreas(draft)) { const found = checkPlaces(draft.places); if (found) return found; }
   return draft.consent ? null : { field: "consent", message: "Tick the box to continue." };
 }
 
@@ -199,6 +203,9 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const areas = !joining && playsAreas(draft);
+  // With the built-in areas there is one step: everything is on the first screen.
+  const lastStep = joining || placesStep || areas;
 
   useEffect(() => {
     if (problem && problem.field !== "form") form.current?.querySelector<HTMLElement>(`[name="${problem.field}"]`)?.focus();
@@ -207,7 +214,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const found = check(draft, joining);
-    if (!joining && !placesStep && found?.field !== "name" && found?.field !== "nickname") {
+    if (!lastStep && found?.field !== "name" && found?.field !== "nickname") {
       const city = draft.city.trim();
       if (!city) { setProblem({ field: "city", message: "Choose or enter your city." }); return; }
       if (city.toLowerCase() !== draft.suggestedCity.toLowerCase()) {
@@ -242,7 +249,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   const { invalid, message } = feedback(problem);
 
   return <form ref={form} onSubmit={submit} noValidate>
-    {!joining && <p className="season-label rw-note">Step {placesStep ? 2 : 1} of 2</p>}
+    {!joining && !areas && <p className="season-label rw-note">Step {placesStep ? 2 : 1} of 2</p>}
     {(!placesStep || joining) && <fieldset disabled={busy}>
       <legend className={joining ? "rw-hidden" : undefined}>{joining ? "You" : "Name your group"}</legend>
       {!joining && <label>League name<input name="name" maxLength={48} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="Saturday Striders" {...invalid("name")}/>{message("name")}</label>}
@@ -250,6 +257,8 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       <PhotoPicker value={draft.photo} name={draft.nickname} onPick={photo => set({ photo })}/>
       {!joining && <label>City<input name="city" maxLength={100} list="league-cities" placeholder="Choose or enter a city" value={draft.city} onChange={e => set({ city: e.target.value })} {...invalid("city")}/><datalist id="league-cities">{Object.keys(cityPlaces).map(city => <option key={city} value={city}/>)}</datalist>{message("city")}</label>}
     </fieldset>}
+
+    {areas && <p className="rw-target">You’ll play for <strong>West</strong> ({lagosAreas[0].covers}), <strong>Mainland</strong> ({lagosAreas[1].covers}) and <strong>Island</strong> ({lagosAreas[2].covers}).</p>}
 
     {!placesStep && problem?.field === "city" && draft.city.trim() && <button type="button" className="rw-link" onClick={() => {
       onChange({ ...draft, suggestedCity: draft.city.trim(), options: [], places: Array.from({ length: 3 }, () => ({ label: "", lat: null, lon: null, radius: 500 })), custom: [true, true, true] });
@@ -264,13 +273,13 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       <PlacePicker options={draft.options} places={draft.places} custom={draft.custom} onChange={setPlace} invalid={invalid} message={message}/>
     </fieldset>}
 
-    {placesStep && <fieldset>
+    {!joining && lastStep && <fieldset>
       <legend>How distance counts</legend>
       <label className="rw-check"><input type="checkbox" name="gpsOnly" checked={draft.gpsOnly} onChange={e => set({ gpsOnly: e.target.checked })}/><span>GPS only: typed distance does not count</span></label>
       <p className="rw-note">{draft.gpsOnly ? "Every player has to walk or run with this app open. Fixed once the league is created." : "Players can type a distance when GPS is not possible. It counts, marked as typed."}</p>
     </fieldset>}
 
-    {(joining || placesStep) && <div className="rw-terms">
+    {lastStep && <div className="rw-terms">
       <h3>Before you {joining ? "join" : "create"}</h3>
       <ul>
         <li>Players in this league see your nickname, your distances and the place names. Nobody sees where you are or your routes.</li>
@@ -281,8 +290,8 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       {message("consent")}
     </div>}
 
-    {!joining && !placesStep && <p className="rw-note">Next, choose three places. Once your league is ready, invite friends with a link.</p>}
-    <button disabled={busy}>{busy ? (!joining && !placesStep ? "Finding places…" : "One moment…") : submitLabel ?? (joining ? "Join the league" : placesStep ? "Create league" : "Continue to places")}</button>
+    {!lastStep && <p className="rw-note">Next, choose three places. Once your league is ready, invite friends with a link.</p>}
+    <button disabled={busy}>{busy ? (lastStep ? "One moment…" : "Finding places…") : submitLabel ?? (joining ? "Join the league" : lastStep ? "Create league" : "Continue to places")}</button>
     {message("form")}
   </form>;
 }

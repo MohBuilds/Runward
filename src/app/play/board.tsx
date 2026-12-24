@@ -1,23 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "@/server/league/service";
 import { api, ApiError, km, requestId, share, track } from "./client";
 import { InvitePanel } from "./invite-panel";
+import { inviteLink as makeLink } from "./invite-link";
 import { watchLeague } from "./live";
 import { Mark } from "./mark";
-import { seatColours as colours } from "./seats";
+import { seatColour } from "./seats";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
 import { RecorderLink } from "./recorder-link";
 import { SaveLeague } from "./save-league";
-import { Alerts } from "./alerts";
+import { areaByKey } from "./areas";
+import { activity } from "./roster";
 import { Avatar } from "./avatar";
 import { canTrack, LiveOuting, savedOuting } from "./outing";
 import RealMap from "./real-map";
-import { PlaceEditor } from "./setup-form";
 import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
 
 type Win = { place: string; passed: string[]; line?: string };
@@ -28,8 +28,8 @@ type Place = Board["places"][number];
 
 function rowsFor(data: Board, place: Place): Row[] {
   return place.ranking.map(r => {
-    const seat = data.members.findIndex(m => m.id === r.member);
-    return { id: r.member, metres: r.metres, typed: r.typed, avatar: data.members[seat]?.avatar ?? null, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
+    const member = data.members.find(m => m.id === r.member);
+    return { id: r.member, metres: r.metres, typed: r.typed, avatar: member?.avatar ?? null, name: r.member === data.me ? "You" : member?.nickname ?? "Former player", colour: member ? seatColour(member.seat) : unheld };
   });
 }
 const holderName = (rows: Row[], holder: string | null) => holder ? rows.find(r => r.id === holder)!.name : null;
@@ -40,7 +40,6 @@ function statusOf(data: Board, place: Place) {
 }
 
 export default function LeagueBoard({ id }: { id: string }) {
-  const router = useRouter();
   const [data, setData] = useState<Board | null>(null);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -51,7 +50,6 @@ export default function LeagueBoard({ id }: { id: string }) {
   const [link, setLink] = useState("");
   const [win, setWin] = useState<Win | null>(null);
   const [focusOn, setFocusOn] = useState<{ target: string } | null>(null);
-  const [editingPlaces, setEditingPlaces] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [resumable, setResumable] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -59,13 +57,6 @@ export default function LeagueBoard({ id }: { id: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const draft = useRef({ id: "", body: "" });
-
-  const makeLink = useCallback(async (token: string) => {
-    const cachedOrigin = sessionStorage.getItem("whorunshere.origin");
-    if (cachedOrigin) return new URL("/#join=" + token, cachedOrigin).href;
-    const session = await api<{ origin: string | null }>("/session", "POST", {});
-    return `${session.origin || location.origin}/#join=${token}`;
-  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -92,7 +83,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     const onReturn = () => { if (document.visibilityState === "visible") refresh(); };
     document.addEventListener("visibilitychange", onReturn);
     return () => { clearTimeout(start); document.removeEventListener("visibilitychange", onReturn); };
-  }, [id, refresh, makeLink]);
+  }, [id, refresh]);
 
   useEffect(() => watchLeague(id, () => { refresh(); }), [id, refresh]);
 
@@ -108,7 +99,7 @@ export default function LeagueBoard({ id }: { id: string }) {
 
   if (!data) return <Shell>
     <p role="status">{loadError || "Opening your league…"}</p>
-    {loadError && <p><button type="button" onClick={refresh}>Try again</button> <Link href="/">Back to start</Link></p>}
+    {loadError && <p><button type="button" onClick={refresh}>Try again</button> <Link href="/leagues">My leagues</Link></p>}
   </Shell>;
 
   const { season, phase, me } = data;
@@ -116,17 +107,21 @@ export default function LeagueBoard({ id }: { id: string }) {
   const openWeek = season && phase === "active" ? { season: season.seq, week: season.week } : { season: 0, week: 1 };
   const nickname = (member: string) => data.members.find(m => m.id === member)?.nickname ?? "Former player";
   const who = (member: string) => member === me ? "You" : nickname(member);
-  const colour = (member: string | null) => member ? colours[data.members.findIndex(m => m.id === member)] : unheld;
+  const colour = (member: string | null) => seatColour(data.members.find(m => m.id === member)?.seat ?? null);
   const current = data.places[place];
   const rows = rowsFor(data, current);
   const pins = data.places.map(p => ({
-    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, colour: colour(p.holder), status: statusOf(data, p),
+    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, polygon: areaByKey(p.area)?.polygon, colour: colour(p.holder), status: statusOf(data, p),
     initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
     faces: p.ranking.filter(r => r.metres > 0).map(r => ({ src: data.members.find(m => m.id === r.member)?.avatar ?? null, initial: nickname(r.member).slice(0, 1).toUpperCase(), colour: colour(r.member), holder: r.member === p.holder })),
   }));
   const points = (member: string) => data.table.find(r => r.member === member)?.points ?? 0;
   // The areas where GPS distance counts. A place without a pin takes typed distance only.
-  const zones = data.places.map(p => p.lat !== null && p.lon !== null && p.radius ? { lat: p.lat, lon: p.lon, radius: p.radius, label: p.label } : null);
+  const zones = data.places.map(p => {
+    const area = areaByKey(p.area);
+    if (p.lat === null || p.lon === null || (!area && !p.radius)) return null;
+    return { lat: p.lat, lon: p.lon, radius: p.radius ?? 0, polygon: area?.polygon, label: p.label };
+  });
   const gps = canTrack() && zones.some(Boolean);
   const winnerLine = data.winners.length
     ? `${data.winners.map(who).join(" and ")} ${data.winners.length > 1 || data.winners[0] === me ? "take" : "takes"} the season`
@@ -227,8 +222,8 @@ export default function LeagueBoard({ id }: { id: string }) {
     ? `${nickname(leader.member)} has ${km(leader.metres)} km at ${current.label} this week. Can you take it? Walk or run, every km counts. Join ${data.name} on Who Runs Here: ${link}`
     : `Join ${data.name}. We’re playing for ${current.label} this week. Walk or run with us: ${link}`;
   const invite = data.canInvite && <InvitePanel league={id}
-    title={data.members.length < 2 ? "Invite your first friend" : "Invite another player"}
-    note={data.members.length < 2 ? "Week 1 starts the moment they join. They’ll see your head start." : "Up to four can join during week 1."}
+    title="Invite your first friend"
+    note="Week 1 starts the moment they join. They’ll see your head start."
     link={link} message={inviteText} busy={busy} onNewLink={newLink}/>;
   const canLog = phase === "active" || phase === "waiting";
 
@@ -242,38 +237,30 @@ export default function LeagueBoard({ id }: { id: string }) {
           <p className="rw-note" id="log-rule">Enter just the distance you covered here on this outing. Typed distance is marked unverified for everyone.</p>
         </form>;
 
-  const left = hoursLeft === null ? null : hoursLeft > 48 ? { n: Math.ceil(hoursLeft / 24), unit: "days left" } : { n: Math.max(1, Math.round(hoursLeft)), unit: "hours left" };
+  const players = data.members.filter(m => !m.gone).sort((a, b) => b.weekMetres - a.weekMetres);
+  const active = players.filter(m => m.weekMetres > 0).length;
+  // Only people who have gone somewhere here, and you: ten empty rows would bury the race.
+  const shown = rows.filter(r => r.metres > 0 || r.id === me);
 
-  return <Shell tag={season ? `Season ${season.seq}` : undefined}>
-    <div className="rw-hero-week">
+  return <Shell>
+    <div className="rw-league-head">
+      <div>
+        <p className="rw-league-name">{data.name}</p>
+        <p>{phase === "active" ? `Season ${season!.seq} · Week ${season!.week} of 4 · Closes ${deadline}` : phase === "waiting" ? "Not started yet" : `Season ${season!.seq} finished`}</p>
+      </div>
+      <Link className="rw-button rw-secondary" href={`/play/leagues/${id}/settings`}>{data.captain ? "Settings" : "League info"}</Link>
+    </div>
     <div className="rw-week">
-      <p className="rw-league-name">{data.name}</p>
-      {phase === "active" ? <><p>Week {season!.week} of 4 · Closes {deadline}</p>
-        {nearest ? <>
-          <h1>{nearest.need ? <>More than {km(nearest.need)} km takes {nearest.place.label}</> : <>Any distance takes {nearest.place.label}</>}</h1>
-          <p className="rw-lead-gap">{situation(nearest.rows, me)}{nearest.place.idx !== place && <> <button type="button" className="rw-link" onClick={() => goTo(nearest.place.idx)}>Log it there</button></>}</p>
-        </> : <>
-          <h1>You hold all {data.places.length} places</h1>
-          <p className="rw-lead-gap">Friends can take them back until the week closes.</p>
-        </>}</> : <>
-      <h1>{phase === "waiting" ? "Get a head start" : winnerLine}</h1>
-      <p>{phase === "waiting" ? "Log distance now. It counts in week 1, and the four weeks start when your first friend joins." : "Final board and points below."}</p></>}
+      {phase === "active" ? nearest ? <>
+        <h1>{nearest.need ? <>More than {km(nearest.need)} km takes {nearest.place.label}</> : <>Any distance takes {nearest.place.label}</>}</h1>
+        {nearest.place.idx !== place && <p><button type="button" className="rw-link" onClick={() => goTo(nearest.place.idx)}>Log it there</button></p>}
+      </> : <h1>You hold all {data.places.length} places</h1> : <>
+        <h1>{phase === "waiting" ? "Get a head start" : winnerLine}</h1>
+        {phase === "waiting" && <p>Log distance now. It counts in week 1, and the four weeks start when your first friend joins.</p>}
+      </>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
-    <aside className="season-bib rw-week-bib" aria-hidden="true">
-      <div className="bib-top"><Mark size={24} dot="currentColor"/><strong>{phase === "waiting" ? "Not started" : phase === "finished" ? "Final" : `Week ${season!.week} of 4`}</strong></div>
-      <div className="bib-distance"><strong>{String(left ? left.n : phase === "waiting" ? 4 : data.places.length).padStart(2, "0")}</strong><span>{left ? left.unit : phase === "waiting" ? "weeks ahead" : "places played"}</span></div>
-    </aside>
-    </div>
-
-    <ul className="rw-players-board" aria-label="Players">{data.members.map((m, i) => <li key={m.id} data-me={m.id === me || undefined}>
-      <Avatar src={m.avatar} name={m.nickname} colour={colours[i]} size={52}/>
-      <strong>{m.nickname}{m.id === me ? " (you)" : ""}</strong>
-      <span>holds {data.places.filter(p => p.holder === m.id).length}{season ? ` · ${points(m.id)} ${points(m.id) === 1 ? "point" : "points"}` : ""}</span>
-      {m.id === me && !m.avatar && <Link href="/settings">Add your photo</Link>}
-    </li>)}</ul>
-    {season && <p className="rw-note">One point for each place you hold when a week closes.</p>}
-    {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
+    {loadError && <p role="alert" className="rw-problem">{loadError} <button type="button" className="rw-link" onClick={refresh}>Try again</button></p>}
     <SaveLeague league={id}/>
 
     {hoursLeft !== null && hoursLeft <= 24 && <section className="rw-nudge" aria-labelledby="nudge-title">
@@ -283,48 +270,55 @@ export default function LeagueBoard({ id }: { id: string }) {
     </section>}
 
     {phase === "waiting" && invite}
-    {data.canEditPlaces && (editingPlaces
-      ? <PlaceEditor current={data.places} clearsHeadStart={data.entries.length > 0} onCancel={() => setEditingPlaces(false)} onSave={async places => {
-          await api(`/leagues/${id}/places`, "PUT", { places });
-          await refresh(); setEditingPlaces(false); setNotice("Places saved.");
-        }}/>
-      : <p className="rw-note">Not the right places? <button type="button" className="rw-link" onClick={() => setEditingPlaces(true)}>Change them</button> until your first friend joins.</p>)}
 
     {tracking ? <LiveOuting league={id} zones={zones} mapZones={pins} week={openWeek} colour={colour(me)} onSaved={outingSaved}
       onClose={() => { setTracking(false); setResumable(false); }}/> : <div className="rw-board">
+      <div className="rw-mapside">
+        <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)}/>
+        {trace && <p className="rw-note">Your route inside {data.places[trace.place].label}: {km(trace.metres)} km. Only you can see it. <button type="button" className="rw-link" onClick={() => setTrace(null)}>Hide</button></p>}
+      </div>
       <section className="rw-place" data-state={cardState(rows, me)} aria-labelledby="place-name">
         <div className="rw-selector" role="group" aria-label="Places">{data.places.map(p => <button type="button" key={p.idx} aria-pressed={p.idx === place} onClick={() => setPlace(p.idx)}>
           <span><i style={{ background: colour(p.holder) }}/>{p.label}</span>
           <small>{p.holder ? who(p.holder) : p.ranking[0]?.metres ? "Tied" : "Open"}</small>
         </button>)}</div>
         <h2 id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
+        {areaByKey(current.area) && <p className="rw-note">{areaByKey(current.area)!.covers}</p>}
         <p className="rw-status">{statusOf(data, current)}</p>
-        <Ranking rows={rows} me={me}/>
+        <Ranking rows={shown} me={me}/>
         {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
         {phase === "waiting" && <p className="rw-target" id="take-rule">Head start: <strong>whatever you log here, your friend has to beat in week 1.</strong></p>}
-        {canLog && <RecorderLink league={id}/>}
         {canLog && gps && <div className="rw-gps">
           <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume your GPS outing" : "Start a GPS outing"}</button>
-          <p className="rw-note">Tap Start and allow location. Distance counts automatically inside your places. Keep the outing open and your phone unlocked.</p>
-          <details className="rw-install"><summary>Add to Home Screen</summary><p className="rw-note">On iPhone, open Share in Safari and choose Add to Home Screen. On Android, open the Chrome menu and choose Add to Home screen or Install app.</p></details>
-          {data.gpsOnly ? <p className="rw-note">GPS only in this league: typed distance does not count.</p>
-            : !zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
+          <p className="rw-note">{data.gpsOnly ? "GPS only league. " : ""}Keep this open while you move; distance counts inside the shaded areas.</p>
+          {!data.gpsOnly && !zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
         </div>}
         {canLog && data.gpsOnly && !gps && <p className="rw-note">This league counts GPS outings only. Open it on a phone browser that can share your location.</p>}
         {canLog && !data.gpsOnly && (gps ? <details className="rw-typed" open={typing} onToggle={e => setTyping((e.target as HTMLDetailsElement).open)}>
           <summary>Type a distance instead <span>counts as unverified</span></summary>
           {typedForm()}
         </details> : typedForm())}
+        {canLog && <RecorderLink league={id}/>}
         <p role="status" className="rw-notice">{notice}</p>
-        <button type="button" className="rw-link" onClick={refresh}>Refresh standings</button>
       </section>
-      <div className="rw-mapside">
-        <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)}/>
-        {trace && <p className="rw-note">Your route inside {data.places[trace.place].label}: {km(trace.metres)} km. Only you can see it. <button type="button" className="rw-link" onClick={() => setTrace(null)}>Hide</button></p>}
-      </div>
     </div>}
 
-    {phase !== "waiting" && invite}
+    <section className="rw-members" aria-labelledby="members-title">
+      <div>
+        <h2 id="members-title">Players</h2>
+        <p>{phase === "finished" ? `${players.length} in the league` : `${active} of ${players.length} active this week`}</p>
+        {data.canInvite && phase !== "waiting" && <Link href={`/play/leagues/${id}/settings#add`}>Add people</Link>}
+      </div>
+      <ul className="rw-roster">{players.map(m => {
+        const holds = data.places.filter(p => p.holder === m.id).length;
+        return <li key={m.id} data-active={m.weekMetres > 0 || undefined}>
+          <Avatar src={m.avatar} name={m.nickname} colour={seatColour(m.seat)} size={44}/>
+          <span><strong>{m.nickname}{m.id === me ? " (you)" : ""}{m.captain && <em>Captain</em>}</strong><small>{activity(m)}</small></span>
+          <b>{holds ? `Holds ${holds}` : ""}{season && <small>{points(m.id)} {points(m.id) === 1 ? "point" : "points"}</small>}</b>
+        </li>;
+      })}</ul>
+      {players.some(m => m.id === me && !m.avatar) && <p className="rw-note"><Link href="/settings">Add your photo</Link> so friends see your face on the map.</p>}
+    </section>
 
     {data.entries.length > 0 && <section><h2>{phase === "waiting" ? "Your head start" : "Your outings this week"}</h2><ul>{data.entries.map(e => <li key={e.id}>
       <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label} <small className={e.verified ? "rw-badge rw-verified" : "rw-badge"}>{e.verified ? "GPS" : "Typed"}</small></span>
@@ -343,24 +337,16 @@ export default function LeagueBoard({ id }: { id: string }) {
       <ol>{data.table.map(r => <li key={r.member}><span>{who(r.member)}</span><span>{r.points} {r.points === 1 ? "point" : "points"}</span></li>)}</ol>
     </section>}
 
-    {data.recaps.length > 0 && <section><h2>Weekly results</h2>{data.recaps.map(r => {
+    {data.recaps.length > 0 && <details className="rw-soon"><summary>Weekly results</summary>{data.recaps.map(r => {
       const summary = r.holders.map((h, i) => `${data.places[i].label}: ${h ? nickname(h) : "no holder"}`);
       return <div className="rw-recap" key={r.week}>
         <h3>Week {r.week}</h3>
         <ul>{summary.map(line => <li key={line}>{line}</li>)}</ul>
         <button type="button" className="rw-link" aria-label={`Share week ${r.week}`} onClick={() => { track("recap_shared", id); share(`${data.name}, week ${r.week} on Who Runs Here. ${summary.join(" · ")}`); }}>Share</button>
       </div>;
-    })}<p className="rw-note">Sharing shows your place names to whoever you send it to.</p></section>}
+    })}<p className="rw-note">Sharing shows your place names to whoever you send it to.</p></details>}
 
-    <Alerts/>
-
-    {data.history.length > 0 && <section><h2>Past seasons</h2><ul>{data.history.map(h => <li key={h.seq}><span>Season {h.seq}</span><span>{h.winners.length ? `Won by ${h.winners.map(who).join(" and ")}` : "No winner"}</span></li>)}</ul></section>}
-
-    <details className="rw-soon"><summary>Privacy and leaving</summary>
-      <p>We store nicknames, place names and distances, plus anonymous counts of actions such as logging or sharing. For a GPS outing we keep only the part of your route inside a place’s area, and only you can see it. Nobody ever sees where you are.</p>
-      <button type="button" className="rw-link" onClick={async () => { if (confirm("Erase your entries and name from this league? Results are recalculated and you cannot return.") && await act(() => api(`/leagues/${id}/me`, "DELETE", {}))) router.push("/"); }}>Erase my data</button>
-      {data.captain && <button type="button" className="rw-link" onClick={async () => { if (confirm("Delete this league and its history for everyone?") && await act(() => api(`/leagues/${id}`, "DELETE", {}))) router.push("/"); }}>Delete league for everyone</button>}
-    </details>
+    {data.history.length > 0 && <details className="rw-soon"><summary>Past seasons</summary><ul>{data.history.map(h => <li key={h.seq}><span>Season {h.seq}</span><span>{h.winners.length ? `Won by ${h.winners.map(who).join(" and ")}` : "No winner"}</span></li>)}</ul></details>}
 
     {win && <dialog ref={dialog} className="rw-win" aria-labelledby="win-title" onClose={() => { setWin(null); setFocusOn({ target: gps ? "start-gps" : "distance" }); }}>
       <Mark size={88} dot={colour(me)}/>

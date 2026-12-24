@@ -8,6 +8,7 @@ import { Alerts } from "./alerts";
 import { deleteAvatar, PhotoPicker, uploadAvatar } from "./avatar";
 import { api } from "./client";
 import { ThemeToggle } from "./theme-toggle";
+import { InstallHint } from "./install-hint";
 
 const authClient = createAuthClient();
 type Result = { error?: { message?: string } | null };
@@ -85,6 +86,11 @@ export function SettingsForm({ user }: { user: { name: string; email: string } |
     <div className="rw-setting">
       <h2>Appearance</h2>
       <div className="rw-setting-row"><span>Light or dark</span><ThemeToggle/></div>
+    </div>
+
+    <div className="rw-setting">
+      <h2>App</h2>
+      <div><InstallHint/></div>
     </div>
 
     <div className="rw-setting">

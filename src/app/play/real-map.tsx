@@ -5,7 +5,7 @@ import type { ErrorEvent, GeoJSONSource, Map as MapLibre, MapMouseEvent, Marker 
 import { useEffect, useRef, useState } from "react";
 
 /** A place drawn on the map: its pin, and its area as a circle in the holder's colour. */
-export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; colour: string; initials: string; status: string; faces?: Face[] };
+export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; polygon?: Point[]; colour: string; initials: string; status: string; faces?: Face[] };
 /** Who is at a place: the holder first, then the friends chasing them. */
 export type Face = { src: string | null; initial: string; colour: string; holder: boolean };
 type Point = [lat: number, lon: number];
@@ -25,6 +25,8 @@ function circle(lat: number, lon: number, metres: number): [number, number][] {
   return ring;
 }
 const line = (points: Point[]) => ({ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: points.map(([lat, lon]) => [lon, lat]) } });
+/** A place's outline: its drawn shape, or a circle around its pin. */
+const outline = (z: MapZone): [number, number][] => z.polygon ? [...z.polygon, z.polygon[0]].map(([lat, lon]) => [lon, lat]) : circle(z.lat!, z.lon!, z.radius || 300);
 /** A round photo for a pin, falling back to the initial. Built with DOM calls, so names are never read as HTML. */
 function face(f: Face, into: HTMLElement) {
   into.textContent = f.initial;
@@ -101,7 +103,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     const placed = zones.filter(z => z.lat !== null && z.lon !== null);
     (m.getSource("zones") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: placed.map(z => ({
       type: "Feature", properties: { colour: resolve(z.colour, box.current!), selected: z.idx === selected },
-      geometry: { type: "Polygon", coordinates: [circle(z.lat!, z.lon!, z.radius ?? 300)] },
+      geometry: { type: "Polygon", coordinates: [outline(z)] },
     })) });
     (m.getSource("route") as GeoJSONSource | undefined)?.setData(route && route.length > 1 ? line(route) : empty);
     (m.getSource("trace") as GeoJSONSource | undefined)?.setData(trace && trace.length > 1 ? { ...line(trace), properties: { colour: resolve(traceColour ?? "#f45d1e", box.current) } } : empty);
@@ -128,10 +130,17 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
         else pin.querySelector("b")!.textContent = z.initials;
         if (chasing.length) {
           const stack = document.createElement("em");
-          for (const f of chasing) {
+          // A crowded place shows the first three chasers and how many more there are.
+          for (const f of chasing.slice(0, 3)) {
             const small = face(f, document.createElement("i"));
             small.style.setProperty("--ring", f.colour);
             stack.append(small);
+          }
+          if (chasing.length > 3) {
+            const more = document.createElement("i");
+            more.textContent = `+${chasing.length - 3}`;
+            more.style.setProperty("--ring", "var(--line)");
+            stack.append(more);
           }
           pin.append(stack);
         }
@@ -146,13 +155,13 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     });
 
     // Frame all the places once, and again whenever they move.
-    const key = placed.map(z => `${z.lat},${z.lon},${z.radius}`).join("|");
+    const key = placed.map(z => `${z.lat},${z.lon},${z.radius},${z.polygon?.length ?? 0}`).join("|");
     if (placed.length && key !== fitted.current) {
       fitted.current = key;
       import("maplibre-gl").then(maplibre => {
         const bounds = new maplibre.LngLatBounds();
-        for (const z of placed) for (const p of circle(z.lat!, z.lon!, z.radius ?? 300)) bounds.extend(p);
-        m.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 });
+        for (const z of placed) for (const p of outline(z)) bounds.extend(p);
+        m.fitBounds(bounds, { padding: box.current && box.current.clientWidth < 500 ? 20 : 48, maxZoom: 15, duration: 0 });
       });
     }
   }, [ready, zones, selected, me, route, trace, traceColour]);

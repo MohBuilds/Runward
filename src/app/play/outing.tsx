@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { GPS, inside, metresBetween, zoneDistances, type Fix, type Zone } from "@/server/league/rules";
+import { distanceTo, GPS, inside, metresBetween, zoneDistances, type Fix, type Zone } from "@/server/league/rules";
 import { api, km, requestId } from "./client";
 import RealMap, { type MapZone } from "./real-map";
 
@@ -87,7 +87,7 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
   const total = metres.reduce((a, b) => a + b, 0);
   const seconds = Math.max(0, Math.round((now - outing.started) / 1000));
   const here = last && zones.findIndex(z => z && inside(z, last.coords.latitude, last.coords.longitude));
-  const nearest = last && zones.map((z, i) => z ? { i, d: metresBetween(z.lat, z.lon, last.coords.latitude, last.coords.longitude) - z.radius } : null)
+  const nearest = last && zones.map((z, i) => z ? { i, d: distanceTo(z, last.coords.latitude, last.coords.longitude) } : null)
     .filter(Boolean).sort((a, b) => a!.d - b!.d)[0];
   const accuracy = last ? Math.round(last.coords.accuracy) : null;
   const route = useMemo(() => outing.fixes.map(f => [f[0] / 1e5, f[1] / 1e5] as [number, number]), [outing.fixes]);

@@ -11,7 +11,7 @@ export const landmarks = [
 export const radii = [{ metres: 250, label: "Small (250 m around the pin)" }, { metres: 500, label: "Medium (500 m)" }, { metres: 1000, label: "Large (1 km)" }];
 
 /** A place as the setup form sends it. A pin is required for GPS; without one only typed distance counts. */
-export type PlaceInput = { label: string; lat: number | null; lon: number | null; radius: number };
+export type PlaceInput = { label: string; lat: number | null; lon: number | null; radius: number; area?: string };
 
 export const cityPlaces: Record<string, typeof landmarks> = {
   Lagos: landmarks,
