@@ -32,6 +32,14 @@ The browser records readings (`watchPosition`, screen kept on with the Wake Lock
 
 A captain can tick **GPS only** at setup (`leagues.gps_only`, fixed after creation so friends join knowing the rule). Then every place must be pinned and `addEntry` refuses typed distance; the board hides the typed form and the invite says so.
 
+## Phone recorder
+Browsers stop GPS when the screen locks, so `recorder/` is a small Expo (React Native) app that keeps recording in your pocket: `expo-location` background updates (iOS background mode with the blue indicator; an Android foreground service with an ongoing notification), readings kept in SQLite until they save. It never measures anything itself: Finish sends the raw readings to `POST /api/play/recorder` (`finish`), which calls the same `addOuting` as the browser.
+
+Pairing: the board's "Connect it to this league" asks `PUT /api/play/recorder` for a 12-character code (10 minutes, single use, only its hash stored in `recorder_connections`) and opens `whorunshere://pair?code=…&origin=…`. The app trades the code for a token tied to that seat's session and league; pairing again replaces the old token, and Disconnect or erasing yourself deletes it. The board shows the recorder section only when `NEXT_PUBLIC_RECORDER_URL` (where to install the app) is set.
+
+## City setup
+A captain names their city first. Lagos and London have built-in suggestions (`cityPlaces` in `places.ts`); any other city asks `/api/play/city`, which finds the city's box and named parks inside it with Nominatim (cached a day, 20 lookups an hour per visitor). Suggestions can be swapped for any pinned place.
+
 ## Maps
 MapLibre with OpenFreeMap's free OpenStreetMap tiles (no key). MapLibre's worker file is copied into `public/` by `scripts/copy-map-worker.mjs` before every dev and build, because the bundler does not emit it. A captain pins their own places by tapping the map or searching with OpenStreetMap Nominatim, which allows one request a second for the whole app and no search-as-you-type, so search runs only on a tap.
 

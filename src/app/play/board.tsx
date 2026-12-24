@@ -11,6 +11,7 @@ import { Mark } from "./mark";
 import { seatColours as colours } from "./seats";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
+import { RecorderLink } from "./recorder-link";
 import { Alerts } from "./alerts";
 import { canTrack, LiveOuting, savedOuting } from "./outing";
 import RealMap from "./real-map";
@@ -58,6 +59,8 @@ export default function LeagueBoard({ id }: { id: string }) {
   const draft = useRef({ id: "", body: "" });
 
   const makeLink = useCallback(async (token: string) => {
+    const cachedOrigin = sessionStorage.getItem("whorunshere.origin");
+    if (cachedOrigin) return new URL("/#join=" + token, cachedOrigin).href;
     const session = await api<{ origin: string | null }>("/session", "POST", {});
     return `${session.origin || location.origin}/#join=${token}`;
   }, []);
@@ -278,9 +281,11 @@ export default function LeagueBoard({ id }: { id: string }) {
         <Ranking rows={rows} me={me}/>
         {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
         {phase === "waiting" && <p className="rw-target" id="take-rule">Head start: <strong>whatever you log here, your friend has to beat in week 1.</strong></p>}
+        {canLog && <RecorderLink league={id}/>}
         {canLog && gps && <div className="rw-gps">
           <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume your GPS outing" : "Start a GPS outing"}</button>
-          <p className="rw-note">Walk or run with this screen open. Distance inside any of your places counts, verified by GPS.</p>
+          <p className="rw-note">Tap Start and allow location. Distance counts automatically inside your places. Keep the outing open and your phone unlocked.</p>
+          <details className="rw-install"><summary>Add to Home Screen</summary><p className="rw-note">On iPhone, open Share in Safari and choose Add to Home Screen. On Android, open the Chrome menu and choose Add to Home screen or Install app.</p></details>
           {data.gpsOnly ? <p className="rw-note">GPS only in this league: typed distance does not count.</p>
             : !zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
         </div>}

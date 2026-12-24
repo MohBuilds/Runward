@@ -40,7 +40,7 @@ function key(value: unknown) {
 /** Events the browser may report. Everything else is recorded by the server where it happens. */
 export const clientEvents = ["start_clicked", "gps_started", "invite_shared", "invite_copied", "picture_shared", "recap_shared", "nudge_shared"] as const;
 type EventName = "visitor" | "league_created" | "player_joined" | "season_started" | "outing_logged" | "head_start_logged" | "gps_outing" | "alerts_on" | "nudge_sent"
-  | "takeover" | "season_renewed" | (typeof clientEvents)[number];
+  | "takeover" | "season_renewed" | "recorder_paired" | (typeof clientEvents)[number];
 
 /** Record one product event. Only random IDs and a week number: nothing a player typed. */
 export async function track(db: Db, name: EventName, now: Date, ids: { league?: string | null; member?: string | null; week?: number | null } = {}) {
@@ -114,7 +114,7 @@ function parsePlaces(places: unknown): PlaceInput[] {
     const raw = typeof p === "string" ? { label: p } : p && typeof p === "object" ? p as Record<string, unknown> : {};
     const label = text(raw.label, 40, "Place name");
     const known = landmarks.find(l => l.label.toLowerCase() === label.toLowerCase());
-    if (known) return { label: known.label, lat: known.lat, lon: known.lon, radius: known.radius };
+    if (known && raw.lat == null && raw.lon == null) return { label: known.label, lat: known.lat, lon: known.lon, radius: known.radius };
     const lat = coordinate(raw.lat, 90), lon = coordinate(raw.lon, 180);
     const radius = radii.find(r => r.metres === raw.radius)?.metres ?? 500;
     return lat === null || lon === null ? { label, lat: null, lon: null, radius } : { label, lat, lon, radius };
@@ -474,6 +474,7 @@ export async function eraseMe(session: string, leagueId: string, now: Date) {
     await lockLeague(db, leagueId, now);
     await db.query("delete from entries where member_id = $1", [me.id]);
     await db.query("delete from events where member_id = $1", [me.id]);
+    await db.query("delete from recorder_connections where session_id = $1 and league_id = $2", [session, leagueId]);
     await db.query("update members set session_id = null, role = 'player', nickname = 'Former player ' || seat where id = $1", [me.id]);
     const left = await db.query("select id, role from members where league_id = $1 and session_id is not null order by seat", [leagueId]);
     if (!left.rowCount) await db.query("delete from leagues where id = $1", [leagueId]);
@@ -545,6 +546,7 @@ export async function cleanup(now: Date) {
     sessions: (await db.query("delete from sessions where expires_at < $1", [now])).rowCount,
     limits: (await db.query("delete from rate_limits where window_start < $1", [new Date(now.getTime() - DAY)])).rowCount,
     events: (await db.query("delete from events where at < $1", [new Date(now.getTime() - 400 * DAY)])).rowCount,
+    pairing: (await db.query("delete from recorder_connections where token_hash is null and pair_until < $1", [now])).rowCount,
   }));
 }
 
@@ -631,4 +633,64 @@ export async function dueNudges(now: Date) {
     }
     return alerts;
   });
+}
+
+/*
+ * The phone recorder: a native app that keeps recording with the screen locked.
+ * The board hands out a short pairing code; the app trades it for a token tied to this seat's session and league.
+ * The app then saves outings through addOuting, so the server measures them exactly like browser outings.
+ */
+const PAIR_MINUTES = 10;
+const pairCode = () => randomBytes(6).toString("hex").toUpperCase();
+const badPair = () => fail(401, "pair", "Connect the recorder with a fresh code from your league board.");
+
+export async function recorderCode(session: string, leagueId: string, now: Date) {
+  return transaction(async db => {
+    await membership(db, leagueId, session);
+    const code = pairCode(), until = new Date(now.getTime() + PAIR_MINUTES * 60_000);
+    await db.query(
+      `insert into recorder_connections (session_id, league_id, pair_hash, pair_until) values ($1,$2,$3,$4)
+       on conflict (session_id, league_id) do update set pair_hash = excluded.pair_hash, pair_until = excluded.pair_until`,
+      [session, leagueId, digest(code), until]);
+    return { code, until: until.toISOString() };
+  });
+}
+
+/** Trade a pairing code for the recorder's token. A new pairing replaces the seat's earlier recorder. */
+export async function pairRecorder(code: unknown, now: Date) {
+  if (typeof code !== "string" || !/^[0-9A-F]{12}$/.test(code.trim().toUpperCase())) throw badPair();
+  const token = secret();
+  return transaction(async db => {
+    const row = (await db.query(
+      "update recorder_connections set token_hash = $1, pair_hash = null, pair_until = null where pair_hash = $2 and pair_until > $3 returning session_id, league_id",
+      [digest(token), digest(code.trim().toUpperCase()), now])).rows[0];
+    if (!row) throw badPair();
+    const me = await membership(db, row.league_id, row.session_id);
+    const league = (await db.query("select name from leagues where id = $1", [row.league_id])).rows[0].name as string;
+    await track(db, "recorder_paired", now, { league: row.league_id, member: me.id });
+    return { token, league: row.league_id as string, name: league };
+  });
+}
+
+/** The seat behind a recorder token, or a 401 telling the app to pair again. */
+export async function recorderSeat(token: string | undefined, now: Date) {
+  if (!token) throw badPair();
+  const row = (await transaction(db => db.query(
+    `select c.session_id, c.league_id from recorder_connections c join sessions s on s.id = c.session_id
+     where c.token_hash = $1 and s.expires_at > $2`, [digest(token), now]), true)).rows[0];
+  if (!row) throw badPair();
+  return { session: row.session_id as string, league: row.league_id as string };
+}
+
+/** What the recorder needs to start: the league's name and the open week to save into. */
+export async function recorderStart(session: string, leagueId: string, now: Date) {
+  const info = await board(session, leagueId, now);
+  if (info.phase === "finished") throw fail(409, "closed", "This season has ended. Start the next one from your league board.");
+  return { name: info.name, season: info.season?.seq ?? 0, week: info.season?.week ?? 1 };
+}
+
+export async function unpairRecorder(token: string | undefined) {
+  if (!token) return { ok: true };
+  await transaction(db => db.query("delete from recorder_connections where token_hash = $1", [digest(token)]));
+  return { ok: true };
 }

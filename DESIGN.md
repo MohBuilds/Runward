@@ -15,14 +15,24 @@ Seats, in join order: `#f45d1e`, `#2f86ea`, `#9b5de5`, `#d19a00`. Unheld: `var(-
 
 Actions are filled with the text colour (black in light, white in dark), so a button is never mistaken for a player.
 
+## Style: the season look (keep this going forward)
+The house style is a printed race-day programme: editorial headlines, small monospace labels, and an orange race bib. New screens, the phone recorder and share pictures follow it.
+- **Headline with a serif turn:** a heavy Geist line, then the payoff in Georgia italic at weight 400 (`Who runs` / *`your park?`*). Use the turn once per screen, on the words that matter.
+- **Monospace labels:** `ui-monospace`, 600, about .76rem, uppercase, tracking .09em, muted. For kickers ("A walking & running league for friends"), step counters ("Step 1 of 2"), timeline labels and small tags ("phone app").
+- **The race bib** (`.season-bib`): orange `#ff7137` card with ink `#191813`, radius 8px, turned 2°, a solid offset shadow `4px 6px 0 var(--raised)` (the one shadow allowed besides map pins). A solid rule under its top row, a dashed rule above its foot, one huge number in the middle (900 weight) with an italic serif unit ("04 *weeks*"). Use it for the one number that defines a screen: the season length, an outing's timer in the recorder.
+- **Timelines** (`.season-guide`): a 2px rule in the text colour above the section, then rows with a monospace "when" label on the left and a headline plus muted sentence on the right. Stacks on phones.
+- Still plain: no animation on the landing, no gradients, no illustrations of people.
+
 ## Type
-Geist, bundled with the build through `next/font`. Headlines are 700 with tight tracking; hero is `clamp(52px, 8.4vw, 104px)`. Numbers in rankings are tabular.
+Geist, bundled with the build through `next/font`, for everything but the serif turn and the monospace labels above. Headlines are 700–800 with tight tracking; the home headline is `clamp(60px, 8vw, 98px)`. Numbers in rankings are tabular.
 
 ## Shape and space
 Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the glow on a map pin. Controls are at least 44px tall.
 
 ## Signature pieces
-- **Home still map** (`still-map.tsx`): our own drawing of central Lagos (lagoon, roads, bridges, from OpenStreetMap data) with three example places as shaded circles in seat colours, place names on the map and "You hold… / Your friend holds…" in a legend below. No script, no motion. Keep the attribution.
+- **Home** (`home.tsx`): the season cover (kicker, serif-turn headline, one Start button, the "Season pass · 04 weeks" bib) and the "How a season unfolds" timeline. Nothing moves.
+- **Setup** (`setup-form.tsx`): two steps with a monospace step counter. Step 1 is group name, nickname and city; step 2 is "Where will {league} play?" with suggested places for the city, GPS only, and the terms.
+- **Phone recorder** (`recorder/App.js`): the same look in React Native: monospace brand line, serif-turn title ("On your *walk.*"), and the outing as an orange bib with the timer as its big number.
 - **Real map** (`real-map.tsx`, MapLibre with OpenFreeMap tiles: positron in light, dark in dark): each place's area is a circle in its holder's colour, pins show the holder's initials, "?" when unheld. During a GPS outing it shows your own blue dot, its accuracy ring and your route; afterwards, your trace inside a place. Never anyone else's position or route.
 - **Live outing** (`outing.tsx`): the distance inside your places in huge tabular numbers, GPS accuracy, which place you are in, and Finish / Discard. Typed distance is a secondary option, always labelled unverified.
 - **Invitation** (`invite-view.tsx`): leads with who invited you, the league name, its players and the three places with this week's holders, beside the map.

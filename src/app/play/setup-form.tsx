@@ -3,16 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createAuthClient } from "@neon/auth/next";
 import { ApiError } from "./client";
-import { landmarks, radii, type PlaceInput } from "./places";
+import { cityPlaces, suggestPlaces, landmarks, radii, type PlaceInput } from "./places";
 import RealMap from "./real-map";
 
 const authClient = createAuthClient();
 
-export type Draft = { name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
+export type Draft = { city: string; suggestedCity: string; options: typeof landmarks; name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
 const fromLandmark = (l: (typeof landmarks)[number]): PlaceInput => ({ label: l.label, lat: l.lat, lon: l.lon, radius: l.radius });
-export const emptyDraft = (): Draft => ({ name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
+export const emptyDraft = (): Draft => ({ city: "", suggestedCity: "", options: landmarks, name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
 
-type Field = "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
+type Field = "city" | "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
 type Problem = { field: Field; message: string };
 
 function checkPlaces(places: PlaceInput[]): Problem | null {
@@ -50,7 +50,7 @@ async function searchPlaces(query: string): Promise<Found[]> {
   const wait = lastSearch + 1100 - Date.now();
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   lastSearch = Date.now();
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=ng&viewbox=3.0,6.8,3.8,6.3&accept-language=en&q=${encodeURIComponent(query)}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=en&q=${encodeURIComponent(query)}`;
   const response = await fetch(url, { referrerPolicy: "strict-origin" });
   if (!response.ok) throw new Error("Search is busy. Try again in a moment, or tap the map.");
   return ((await response.json()) as { display_name: string; lat: string; lon: string }[])
@@ -61,8 +61,8 @@ async function searchPlaces(query: string): Promise<Found[]> {
  * Three places: a built-in landmark, or any public place the captain names and pins on the map,
  * with the size of the area around the pin where GPS distance counts.
  */
-function PlacePicker({ places, custom, onChange, invalid, message }: {
-  places: PlaceInput[]; custom: boolean[]; onChange: (i: number, place: PlaceInput, custom: boolean) => void;
+function PlacePicker({ options = landmarks, places, custom, onChange, invalid, message }: {
+  options?: typeof landmarks; places: PlaceInput[]; custom: boolean[]; onChange: (i: number, place: PlaceInput, custom: boolean) => void;
 } & Feedback) {
   const [active, setActive] = useState(() => Math.max(0, custom.indexOf(true)));
   const [query, setQuery] = useState("");
@@ -93,17 +93,17 @@ function PlacePicker({ places, custom, onChange, invalid, message }: {
     <label>Place {i + 1}
       <select name={custom[i] ? undefined : `place${i}`} value={custom[i] ? "" : places[i].label}
         onChange={e => {
-          const l = landmarks.find(l => l.label === e.target.value);
+          const l = options.find(l => l.label === e.target.value);
           if (l) onChange(i, fromLandmark(l), false);
           else { onChange(i, { label: "", lat: null, lon: null, radius: 500 }, true); setActive(i); }
         }} {...(custom[i] ? {} : invalid(`place${i}` as Field))}>
-        {landmarks.map(l => <option key={l.label} value={l.label} disabled={places.some((p, j) => j !== i && p.label === l.label)}>{l.label}</option>)}
+        {options.map(l => <option key={l.label} value={l.label} disabled={places.some((p, j) => j !== i && p.label === l.label)}>{l.label}</option>)}
         <option value="">Another place, pinned on the map…</option>
       </select>
     </label>
     {custom[i] && <div className="rw-ownplace">
       <label>Name of place {i + 1}
-        <input name={`place${i}`} maxLength={40} value={places[i].label} placeholder="Ikoyi Club golf loop" onFocus={() => setActive(i)}
+        <input name={`place${i}`} maxLength={40} value={places[i].label} placeholder="Park or public walking loop" onFocus={() => setActive(i)}
           onChange={e => onChange(i, { ...places[i], label: e.target.value }, true)} {...invalid(`place${i}` as Field)}/>
       </label>
       <label>Area where distance counts
@@ -119,7 +119,7 @@ function PlacePicker({ places, custom, onChange, invalid, message }: {
   {anyCustom && pinning >= 0 && <div className="rw-pinmap">
     <p><strong>Pin {name(pinning)}:</strong> search, or tap the map where it is. Use a public spot, never a home.</p>
     <div className="rw-search">
-      <input type="search" aria-label="Search for a place" placeholder="Search a park, estate or street" value={query}
+      <input type="search" aria-label="Search for a place" placeholder="Place name and city" value={query}
         onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); search(); } }}/>
       <button type="button" className="rw-secondary" disabled={searching} onClick={search}>{searching ? "Searching…" : "Search"}</button>
     </div>
@@ -191,6 +191,9 @@ function fromServer(error: unknown): Problem {
 export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   joining: boolean; draft: Draft; onChange: (draft: Draft) => void; onSubmit: () => Promise<void>; submitLabel?: string;
 }) {
+  const [placesStep, setPlacesStep] = useState(false);
+  const placesTitle = useRef<HTMLLegendElement>(null);
+  useEffect(() => { if (placesStep) placesTitle.current?.focus(); }, [placesStep]);
   const auth = authClient.useSession();
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
@@ -203,11 +206,33 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const found = check(draft, joining);
+    if (!joining && !placesStep && found?.field !== "name" && found?.field !== "nickname") {
+      const city = draft.city.trim();
+      if (!city) { setProblem({ field: "city", message: "Choose or enter your city." }); return; }
+      if (city.toLowerCase() !== draft.suggestedCity.toLowerCase()) {
+        setBusy(true);
+        try {
+          const options = await suggestPlaces(city);
+          onChange({ ...draft, city, suggestedCity: city, options, places: options.slice(0, 3).map(fromLandmark), custom: [false, false, false] });
+        } catch (error) {
+          setProblem({ field: "city", message: error instanceof TypeError || error instanceof DOMException ? "City search could not connect. Retry or choose Lagos or London." : (error as Error).message });
+          return;
+        } finally { setBusy(false); }
+      }
+      setProblem(null);
+      setPlacesStep(true);
+      return;
+    }
     setProblem(found);
     if (found) return;
     setBusy(true);
     try { await onSubmit(); }
-    catch (e) { setProblem(fromServer(e)); setBusy(false); }
+    catch (e) {
+      const issue = fromServer(e);
+      if (issue.field === "name" || issue.field === "nickname") setPlacesStep(false);
+      setProblem(issue);
+      setBusy(false);
+    }
   }
 
   const set = (change: Partial<Draft>) => { onChange({ ...draft, ...change }); setProblem(null); };
@@ -216,25 +241,34 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   const { invalid, message } = feedback(problem);
 
   return <form ref={form} onSubmit={submit} noValidate>
-    <fieldset>
-      <legend className={joining ? "rw-hidden" : undefined}>{joining ? "You" : "Your league"}</legend>
+    {!joining && <p className="season-label rw-note">Step {placesStep ? 2 : 1} of 2</p>}
+    {(!placesStep || joining) && <fieldset disabled={busy}>
+      <legend className={joining ? "rw-hidden" : undefined}>{joining ? "You" : "Name your group"}</legend>
       {!joining && <label>League name<input name="name" maxLength={48} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="Saturday Striders" {...invalid("name")}/>{message("name")}</label>}
       <label>Your nickname<input name="nickname" maxLength={24} value={draft.nickname} onChange={e => set({ nickname: e.target.value })} autoComplete="nickname" {...invalid("nickname")}/>{message("nickname")}</label>
-    </fieldset>
-
-    {!joining && <fieldset>
-      <legend>Three public places</legend>
-      <p className="rw-note">Your group contests these three all season. GPS distance counts inside the area around each one. You can change them until your first friend joins. Use public spots, never a home.</p>
-      <PlacePicker places={draft.places} custom={draft.custom} onChange={setPlace} invalid={invalid} message={message}/>
+      {!joining && <label>City<input name="city" maxLength={100} list="league-cities" placeholder="Choose or enter a city" value={draft.city} onChange={e => set({ city: e.target.value })} {...invalid("city")}/><datalist id="league-cities">{Object.keys(cityPlaces).map(city => <option key={city} value={city}/>)}</datalist>{message("city")}</label>}
     </fieldset>}
 
-    {!joining && <fieldset>
+    {!placesStep && problem?.field === "city" && draft.city.trim() && <button type="button" className="rw-link" onClick={() => {
+      onChange({ ...draft, suggestedCity: draft.city.trim(), options: [], places: Array.from({ length: 3 }, () => ({ label: "", lat: null, lon: null, radius: 500 })), custom: [true, true, true] });
+      setProblem(null);
+      setPlacesStep(true);
+    }}>Pin my own places</button>}
+    {placesStep && <button type="button" className="rw-link" onClick={() => { setPlacesStep(false); setProblem(null); requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[name=name]")?.focus()); }}>Edit group details</button>}
+    {placesStep && <fieldset>
+      <legend ref={placesTitle} tabIndex={-1}>Where will {draft.name} play?</legend>
+      <p className="rw-note">{draft.options.length ? "Keep these suggestions or choose other public places" : "Name and pin three public places"} in {draft.suggestedCity}. You can change them until your first friend joins.</p>
+      {!Object.keys(cityPlaces).some(city => city.toLowerCase() === draft.suggestedCity.toLowerCase()) && draft.options.length > 0 && <p className="rw-note">Suggestions from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>}
+      <PlacePicker options={draft.options} places={draft.places} custom={draft.custom} onChange={setPlace} invalid={invalid} message={message}/>
+    </fieldset>}
+
+    {placesStep && <fieldset>
       <legend>How distance counts</legend>
       <label className="rw-check"><input type="checkbox" name="gpsOnly" checked={draft.gpsOnly} onChange={e => set({ gpsOnly: e.target.checked })}/><span>GPS only: typed distance does not count</span></label>
       <p className="rw-note">{draft.gpsOnly ? "Every player has to walk or run with this app open. Fixed once the league is created." : "Players can type a distance when GPS is not possible. It counts, marked as typed."}</p>
     </fieldset>}
 
-    <div className="rw-terms">
+    {(joining || placesStep) && <div className="rw-terms">
       <h3>Before you {joining ? "join" : "create"}</h3>
       <ul>
         <li>Players in this league see your nickname, your distances and the place names. Nobody sees where you are or your routes.</li>
@@ -243,9 +277,10 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       </ul>
       <label className="rw-check"><input type="checkbox" name="consent" checked={draft.consent} onChange={e => set({ consent: e.target.checked })} {...invalid("consent")}/><span>I understand and agree</span></label>
       {message("consent")}
-    </div>
+    </div>}
 
-    <button disabled={busy}>{busy ? "One moment…" : submitLabel ?? (joining ? "Join the league" : "Create league")}</button>
+    {!joining && !placesStep && <p className="rw-note">Next, choose three places. Once your league is ready, invite friends with a link.</p>}
+    <button disabled={busy}>{busy ? (!joining && !placesStep ? "Finding places…" : "One moment…") : submitLabel ?? (joining ? "Join the league" : placesStep ? "Create league" : "Continue to places")}</button>
     {message("form")}
   </form>;
 }
