@@ -29,7 +29,15 @@ Open http://localhost:5055. To work offline, `docker compose up -d` starts a loc
 | `npm run stats -- 28` | Funnel and week-2 return for the last N days |
 
 ## Phone recorder
-`recorder/` is the Expo app for recording with the screen locked (see `docs/architecture.md`). From `recorder/`: `npm install`, then `npx expo run:android` or `npx expo run:ios` for a device build, and `npm run bundle` to check the JavaScript compiles. It talks to `https://who-runs-here.vercel.app` unless `EXPO_PUBLIC_LEAGUE_ORIGIN` is set at build time. Set `NEXT_PUBLIC_RECORDER_URL` on Vercel to the install link (TestFlight, Play testing or an APK) to show it on league boards.
+`recorder/` is the Expo app for recording with the screen locked (see `docs/architecture.md`). From `recorder/`: `npm install`, then `npx expo run:android` or `npx expo run:ios` for a device build, and `npm run bundle` to check the JavaScript compiles. It talks to `https://who-runs-here.vercel.app` unless `EXPO_PUBLIC_LEAGUE_ORIGIN` is set at build time. `NEXT_PUBLIC_RECORDER_URL` on Vercel is the download link shown on league boards (Android only for now).
+
+Releasing a new Android version:
+1. Raise `expo.android.versionCode` in `recorder/app.json`.
+2. From `recorder/`: `npx expo prebuild --platform android --no-install`, then in `recorder/android`: `./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a`.
+3. Upload `recorder/android/app/build/outputs/apk/release/app-release.apk` to the `who-runs-here-downloads` Blob store: `vercel blob put <apk> --rw-token <BLOB_READ_WRITE_TOKEN from .env.local> --access public --pathname recorder/who-runs-here.apk --content-type application/vnd.android.package-archive`.
+4. Set `NEXT_PUBLIC_RECORDER_URL` to the new URL and redeploy, then delete the old file.
+
+Release builds are signed with the app's own key (`recorder/plugins/release-signing.js`), kept outside the repo and named in `~/.gradle/gradle.properties` (`WRH_UPLOAD_*`). Back up the key file and its password: Android only installs updates signed with the same key.
 
 ## Docs
 
