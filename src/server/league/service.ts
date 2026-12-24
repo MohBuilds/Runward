@@ -397,7 +397,8 @@ export async function addOuting(session: string, leagueId: string, body: Record<
   const submissionId = key(body.submissionId);
   const fixes = parseFixes(body.fixes);
   if (!fixes) throw fail(400, "invalid", "That GPS recording could not be read.");
-  const original = JSON.stringify([body.season, body.week, fixes.length, fixes.at(-1)]);
+  // A fingerprint only: the last reading may be outside every place, so it is never stored as it is.
+  const original = digest(JSON.stringify([body.season, body.week, fixes.length, fixes.at(-1)]));
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);

@@ -7,6 +7,9 @@ The name is a question, so the mark is one: a question mark drawn as two running
 - Source: `src/app/play/mark.tsx` (`Mark`, `lanePath`). App icon: `public/whorunshere-mark.svg`.
 - Brand orange dot by default. On a place, a takeover or a share picture, the dot is the holder's colour.
 - Never stretch it, outline it or recolour the stroke. The stroke is the text colour.
+- Files (logos, app icons, favicon, social card) are in `docs/brand/`, rebuilt by `scripts/brand.mjs`.
+- **App opening** (`splash.tsx`): only in the installed app, once per launch. The lanes draw, the dot drops, "Who Runs *Here*" rises, then it fades. CSS only; reduced motion gets a still frame. The one animation besides the takeover; never in a browser tab.
+- **Theme switch**: a sun and moon pill in the header.
 
 ## Colour (light by default, dark by choice)
 Tokens live in `src/app/globals.css`. Light: page `#fff`, text `#0d0f12`, muted `#565d67`, brand `#f45d1e`, focus `#1d6fe0`, error `#b3261e`. Dark (`data-theme=dark`): page `#07080a`, text `#f4f5f6`, brand `#ff6a2b`. The switch is the half-moon button in the header; the choice is remembered.

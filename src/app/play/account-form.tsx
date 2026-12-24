@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { profile } from "@/server/league/service";
 import { api, km } from "./client";
+import { flash } from "./toast";
 
 const authClient = createAuthClient();
 type Profile = Awaited<ReturnType<typeof profile>>;
@@ -39,7 +40,7 @@ function SignIn({ next }: { next: string | null }) {
   const [view, setView] = useState<View>("signin");
   const [sent, setSent] = useState("");
   const { error, busy, run } = useAuthCall();
-  const after = next ?? "/";
+  const after = next ?? "/account";
   const back = `/account${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   if (view === "forgot") return <section className="rw-form">
@@ -64,13 +65,14 @@ function SignIn({ next }: { next: string | null }) {
     <p className="season-label">{next ? "Keep your league" : "Account"}</p>
     <h1>{creating ? <>Create your <em>account</em></> : <>Sign <em>in</em></>}</h1>
     <p>{next ? "Sign in on this browser and the league comes with you, to any phone or computer." : "Your leagues and distances follow your account to any phone or computer. Playing as a guest still works, but only in one browser."}</p>
-    <button type="button" className="rw-secondary rw-wide" disabled={busy} onClick={() => run(() => authClient.signIn.social({ provider: "google", callbackURL: `${location.origin}${back}` }), null)}>Continue with Google</button>
+    <button type="button" className="rw-secondary rw-wide" disabled={busy} onClick={async () => { flash("in"); if (!await run(() => authClient.signIn.social({ provider: "google", callbackURL: `${location.origin}${back}` }), null)) flash("clear"); }}>Continue with Google</button>
     <p className="rw-or">or use email</p>
     <form onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const email = String(data.get("email")), password = String(data.get("password"));
-      run(() => creating ? authClient.signUp.email({ email, password, name: String(data.get("name")) }) : authClient.signIn.email({ email, password }), after);
+      flash("in");
+      run(() => creating ? authClient.signUp.email({ email, password, name: String(data.get("name")) }) : authClient.signIn.email({ email, password }), after).then(ok => { if (!ok) flash("clear"); });
     }}>
       {creating && <label>Your name<input name="name" required maxLength={48} autoComplete="name"/></label>}
       <label>Email<input name="email" type="email" required autoComplete="email"/></label>
@@ -82,6 +84,7 @@ function SignIn({ next }: { next: string | null }) {
       <button type="button" className="rw-link" onClick={() => setView(creating ? "signin" : "create")}>{creating ? "I already have an account" : "New here? Create an account"}</button>
       {!creating && <button type="button" className="rw-link" onClick={() => setView("forgot")}>Forgot password?</button>}
     </div>
+    <p className="rw-note">By continuing you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy policy</Link>.</p>
   </section>;
 }
 
@@ -147,7 +150,7 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
       <p className="rw-note">Played as a guest in another browser? Open the site there and sign in, and those leagues join this account.</p>
     </>}
     {error && <p role="alert" className="rw-problem">{error}</p>}
-    <button type="button" className="rw-secondary" disabled={busy} onClick={() => run(() => authClient.signOut(), "/account")}>Sign out</button>
+    <button type="button" className="rw-secondary" disabled={busy} onClick={() => { flash("out"); run(() => authClient.signOut(), "/account").then(ok => { if (!ok) flash("clear"); }); }}>Sign out</button>
   </section>;
 }
 
