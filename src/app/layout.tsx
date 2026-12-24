@@ -11,9 +11,11 @@ export const metadata: Metadata = {
   title: "Who Runs Here",
   description: "Walk or run with friends and take over places. Every kilometre counts equally.",
   // Proves to Google Search Console that the site is ours, when set.
+  // iPhone: open from the Home Screen full screen, under its own name.
+  appleWebApp: { capable: true, title: "Who Runs Here", statusBarStyle: "default" },
   verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
 };
-export const viewport: Viewport = { themeColor: "#ffffff" };
+export const viewport: Viewport = { themeColor: "#ffffff", viewportFit: "cover" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // Runs before paint: the chosen theme with no white flash, and the app opening only once per launch.

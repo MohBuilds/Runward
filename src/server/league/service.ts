@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { landmarks, radii, type PlaceInput } from "../../app/play/places.ts";
+import { areaByKey, lagosAreas } from "../../app/play/areas.ts";
+import { maxPlayers } from "../../app/play/seats.ts";
 import { transaction, type Db } from "./db.ts";
-import { holderOf, parseFixes, parseMetres, ranking, seasonTable, weekAt, weekEnd, WEEKS, zoneDistances, type Score } from "./rules.ts";
+import { bucketReady, deletePhoto, getPhoto, putPhoto } from "../photos.ts";
+import { holderOf, parseFixes, parseMetres, ranking, seasonTable, weekAt, weekEnd, WEEKS, zoneDistances, type Score, type Zone } from "./rules.ts";
 
 // Every function takes `now`, so tests can move through four weeks without a clock hook in production.
 const DAY = 24 * 60 * 60 * 1000;
@@ -99,8 +102,8 @@ export async function accountSession(userId: string, deviceToken: string | undef
         and not exists (select 1 from members mine where mine.league_id = m.league_id and mine.session_id = $1)`,
       [account, digest(deviceToken)]);
     // A photo added as a guest comes along, unless the account already has one.
-    if (deviceToken) await db.query(`insert into avatars (session_id, image, updated_at)
-      select $1, a.image, a.updated_at from avatars a join sessions s on s.id = a.session_id where s.token_hash = $2 and s.user_id is null
+    if (deviceToken) await db.query(`insert into avatars (session_id, image, object_key, updated_at)
+      select $1, a.image, a.object_key, a.updated_at from avatars a join sessions s on s.id = a.session_id where s.token_hash = $2 and s.user_id is null
       on conflict (session_id) do nothing`, [account, digest(deviceToken)]);
     return account;
   });
@@ -128,8 +131,19 @@ function parsePlaces(places: unknown): PlaceInput[] {
 }
 async function insertPlaces(db: Db, leagueId: string, places: PlaceInput[]) {
   for (const [idx, p] of places.entries())
-    await db.query("insert into places (league_id, idx, label, lat, lon, radius_m) values ($1,$2,$3,$4,$5,$6)",
-      [leagueId, idx, p.label, p.lat, p.lon, p.lat === null ? null : p.radius]);
+    await db.query("insert into places (league_id, idx, label, lat, lon, radius_m, area) values ($1,$2,$3,$4,$5,$6,$7)",
+      [leagueId, idx, p.label, p.lat, p.lon, p.lat === null || p.area ? null : p.radius, p.area ?? null]);
+}
+/** The built-in city areas when asked for by name, otherwise the captain's own three places. */
+const chosenPlaces = (body: Record<string, unknown>): PlaceInput[] => body.areas === "lagos"
+  ? lagosAreas.map(a => ({ label: a.label, lat: a.lat, lon: a.lon, radius: 0, area: a.key }))
+  : parsePlaces(body.places);
+/** Where GPS distance counts for a place, or null when it takes typed distance only. */
+function zoneOf(p: PlaceRow): Zone | null {
+  if (p.lat === null || p.lon === null) return null;
+  const area = areaByKey(p.area);
+  if (area) return { lat: p.lat, lon: p.lon, radius: 0, polygon: area.polygon };
+  return p.radius ? { lat: p.lat, lon: p.lon, radius: p.radius } : null;
 }
 /** A GPS-only league needs every place pinned, or a place could never be played. */
 function needPins(places: PlaceInput[]) {
@@ -138,15 +152,15 @@ function needPins(places: PlaceInput[]) {
 }
 const gpsOnlyLeague = async (db: Db, leagueId: string) =>
   (await db.query("select gps_only from leagues where id = $1", [leagueId])).rows[0]?.gps_only === true;
-type PlaceRow = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null };
+type PlaceRow = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; area: string | null };
 const placesOf = async (db: Db, leagueId: string) =>
-  (await db.query("select idx, label, lat, lon, radius_m as radius from places where league_id = $1 order by idx", [leagueId])).rows as PlaceRow[];
+  (await db.query("select idx, label, lat, lon, radius_m as radius, area from places where league_id = $1 order by idx", [leagueId])).rows as PlaceRow[];
 
 export async function createLeague(session: string, body: Record<string, unknown>, now: Date) {
   const requestId = key(body.requestId);
   const name = text(body.name, 48, "League name");
   const nickname = text(body.nickname, 24, "Nickname");
-  const labels = parsePlaces(body.places);
+  const labels = chosenPlaces(body);
   const gpsOnly = body.gpsOnly === true;
   if (gpsOnly) needPins(labels);
   if (body.consent !== true) throw fail(400, "consent", "Please accept how your league data is used.");
@@ -190,7 +204,7 @@ async function joinBlock(db: Db, leagueId: string, now: Date) {
   const season = await latestSeason(db, leagueId);
   if (season && (season.seq > 1 || weekAt(season.starts_at, now) > 1)) return fail(410, "closed", "Joining closed after week one.");
   const seats = (await db.query("select count(*)::int as n from members where league_id = $1", [leagueId])).rows[0].n;
-  return seats >= 4 ? fail(409, "full", "This league already has four players.") : null;
+  return seats >= maxPlayers ? fail(409, "full", `This league already has ${maxPlayers} players.`) : null;
 }
 
 export async function join(session: string, body: Record<string, unknown>, now: Date) {
@@ -215,7 +229,7 @@ export async function join(session: string, body: Record<string, unknown>, now: 
     const others = (await db.query("select session_id from members where league_id = $1 and session_id is not null", [leagueId])).rows.map(r => r.session_id as string);
     const league = (await db.query("select name from leagues where id = $1", [leagueId])).rows[0].name as string;
     await db.query(`insert into members (id, league_id, session_id, nickname, role, seat, consented_at)
-      select $1,$2,$3,$4,'player', min(s),$5 from generate_series(1,4) s where s not in (select seat from members where league_id = $2)`,
+      select $1,$2,$3,$4,'player', min(s),$5 from generate_series(1,${maxPlayers}) s where s not in (select seat from members where league_id = $2)`,
       [member, leagueId, session, nickname, now]);
     await track(db, "player_joined", now, { league: leagueId, member });
     const count = (await db.query("select count(*)::int as n from members where league_id = $1", [leagueId])).rows[0].n;
@@ -267,7 +281,7 @@ export async function invitePreview(token: unknown, session: string | null, now:
       places: places.map(p => {
         const rows = ranking(scores, ids, p.idx, week);
         const holder = holderOf(rows);
-        return { idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, holder: holder ? members.find(m => m.id === holder)!.nickname : null, seat: seatOf(holder), metres: rows[0]?.metres ?? 0 };
+        return { idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, area: p.area, holder: holder ? members.find(m => m.id === holder)!.nickname : null, seat: seatOf(holder), metres: rows[0]?.metres ?? 0 };
       }),
     };
   }, true);
@@ -275,7 +289,7 @@ export async function invitePreview(token: unknown, session: string | null, now:
 
 /** The captain may change the three places until a friend joins and the season starts. */
 export async function updatePlaces(session: string, leagueId: string, body: Record<string, unknown>, now: Date) {
-  const labels = parsePlaces(body.places);
+  const labels = chosenPlaces(body);
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);
@@ -310,8 +324,14 @@ const scoresOf = async (db: Db, seasonId: string): Promise<Score[]> =>
 const headStartOf = async (db: Db, leagueId: string): Promise<Score[]> =>
   (await db.query("select member_id as member, place_idx as place, 1 as week, metres, verified from entries where league_id = $1 and season_id is null and deleted_at is null", [leagueId])).rows;
 const membersOf = async (db: Db, leagueId: string) =>
-  (await db.query("select m.id, m.nickname, a.updated_at from members m left join avatars a on a.session_id = m.session_id where m.league_id = $1 order by m.seat", [leagueId]))
-    .rows.map(r => ({ id: r.id as string, nickname: r.nickname as string, avatar: r.updated_at ? `/api/play/avatar/${r.id}?v=${(r.updated_at as Date).getTime()}` : null }));
+  (await db.query(`select m.id, m.nickname, m.seat, m.role, m.session_id is null as gone, a.updated_at,
+       (select max(e.created_at) from entries e where e.member_id = m.id and e.deleted_at is null) as last_at
+     from members m left join avatars a on a.session_id = m.session_id where m.league_id = $1 order by m.seat`, [leagueId]))
+    .rows.map(r => ({
+      id: r.id as string, nickname: r.nickname as string, seat: r.seat as number, captain: r.role === "captain", gone: r.gone as boolean,
+      lastAt: r.last_at ? (r.last_at as Date).toISOString() : null,
+      avatar: r.updated_at ? `/api/play/avatar/${r.id}?v=${(r.updated_at as Date).getTime()}` : null,
+    }));
 
 /**
  * The open week, provided the draft was written for it. No backdating.
@@ -414,7 +434,7 @@ export async function addOuting(session: string, leagueId: string, body: Record<
     }
     const { season, week } = await openWeek(db, leagueId, body, now);
     const places = await placesOf(db, leagueId);
-    const zones = places.map(p => p.lat !== null && p.lon !== null && p.radius ? { lat: p.lat, lon: p.lon, radius: p.radius } : null);
+    const zones = places.map(zoneOf);
     const { metres, traces } = zoneDistances(fixes, zones);
     // Under 10 m is drift, not an outing.
     const credits = metres.map((m, place) => ({ place, metres: m, verified: true, track: traces[place], submissionId: `${submissionId}-${place}` }))
@@ -469,6 +489,34 @@ export async function deleteLeague(session: string, leagueId: string, now: Date)
     await lockLeague(db, leagueId, now);
     if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can delete the league.");
     await db.query("delete from leagues where id = $1", [leagueId]);
+    return { ok: true };
+  });
+}
+
+export async function renameLeague(session: string, leagueId: string, body: Record<string, unknown>, now: Date) {
+  const name = text(body.name, 48, "League name");
+  return transaction(async db => {
+    const me = await membership(db, leagueId, session);
+    await lockLeague(db, leagueId, now);
+    if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can rename the league.");
+    await db.query("update leagues set name = $2 where id = $1", [leagueId, name]);
+    return { ok: true };
+  });
+}
+
+/** The captain takes someone out of the league: their seat frees up and their distance no longer counts. */
+export async function removeMember(session: string, leagueId: string, memberId: string, now: Date) {
+  return transaction(async db => {
+    const me = await membership(db, leagueId, session);
+    await lockLeague(db, leagueId, now);
+    if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can remove players.");
+    if (memberId === me.id) throw fail(400, "invalid", "To leave your own league, use “Erase my data”.");
+    const them = isId(memberId) ? (await db.query("select session_id from members where id = $1 and league_id = $2", [memberId, leagueId])).rows[0] : null;
+    if (!them) throw fail(404, "unavailable", "That player is not in this league.");
+    if (them.session_id) await db.query("delete from recorder_connections where session_id = $1 and league_id = $2", [them.session_id, leagueId]);
+    await db.query("delete from events where member_id = $1", [memberId]);
+    // Their entries go with them (cascade).
+    await db.query("delete from members where id = $1", [memberId]);
     return { ok: true };
   });
 }
@@ -576,7 +624,8 @@ export async function board(session: string, leagueId: string, now: Date) {
       canInvite: me.role === "captain" && !(await joinBlock(db, leagueId, now)),
       canEditPlaces: me.role === "captain" && !season,
       season: season ? { seq: season.seq, week: shownWeek, endsAt: weekEnd(season.starts_at, shownWeek).toISOString() } : null,
-      members: members.map(m => ({ id: m.id, nickname: m.nickname, avatar: m.avatar })),
+      // This week's distance (or head start) is what makes someone active.
+      members: members.map(m => ({ ...m, weekMetres: phase === "finished" ? 0 : scores.filter(s => s.member === m.id && s.week === shownWeek).reduce((sum, s) => sum + s.metres, 0) })),
       places: places.map(p => {
         const rows = ranking(scores, ids, p.idx, shownWeek);
         return { ...p, ranking: rows, holder: holderOf(rows) };
@@ -592,13 +641,18 @@ export async function board(session: string, leagueId: string, now: Date) {
 export type Board = Awaited<ReturnType<typeof board>>;
 
 export async function cleanup(now: Date) {
-  return transaction(async db => ({
+  // Photos of expiring sessions, noted before the rows go with them.
+  const keys = await transaction(async db => (await db.query(
+    "select a.object_key from avatars a join sessions s on s.id = a.session_id where s.expires_at < $1", [now])).rows.map(r => r.object_key as string | null), true);
+  const removed = await transaction(async db => ({
     leagues: (await db.query("delete from leagues where last_action_at < $1", [new Date(now.getTime() - RETENTION_DAYS * DAY)])).rowCount,
     sessions: (await db.query("delete from sessions where expires_at < $1", [now])).rowCount,
     limits: (await db.query("delete from rate_limits where window_start < $1", [new Date(now.getTime() - DAY)])).rowCount,
     events: (await db.query("delete from events where at < $1", [new Date(now.getTime() - 400 * DAY)])).rowCount,
     pairing: (await db.query("delete from recorder_connections where token_hash is null and pair_until < $1", [now])).rowCount,
   }));
+  await forget(keys);
+  return removed;
 }
 
 /**
@@ -753,24 +807,45 @@ export async function setAvatar(session: string, image: unknown, now: Date) {
   const data = typeof image === "string" ? /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(image)?.[1] : undefined;
   const bytes = data ? Buffer.from(data, "base64") : null;
   if (!bytes || bytes.length > MAX_PHOTO || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw fail(400, "invalid", "That photo could not be read. Try another one.");
-  await transaction(db => db.query("insert into avatars (session_id, image, updated_at) values ($1,$2,$3) on conflict (session_id) do update set image = excluded.image, updated_at = excluded.updated_at",
-    [session, bytes, now]));
+  const key = bucketReady() ? await putPhoto(bytes) : null;
+  const old = await transaction(async db => {
+    const before = (await db.query("select object_key from avatars where session_id = $1", [session])).rows[0]?.object_key as string | null;
+    await db.query(`insert into avatars (session_id, image, object_key, updated_at) values ($1,$2,$3,$4)
+      on conflict (session_id) do update set image = excluded.image, object_key = excluded.object_key, updated_at = excluded.updated_at`,
+      [session, key ? null : bytes, key, now]);
+    return before;
+  });
+  await forget([old]);
   return { ok: true };
+}
+
+/** Delete stored photos that no row points at any more (a guest's photo and its account copy share one). */
+async function forget(keys: (string | null | undefined)[]) {
+  for (const key of new Set(keys)) {
+    if (!key) continue;
+    const used = await transaction(async db => (await db.query("select 1 from avatars where object_key = $1", [key])).rowCount, true);
+    // A photo left behind is only wasted space: never fail the player's action over it.
+    if (!used) await deletePhoto(key).catch(e => console.error("photo not deleted", (e as Error).name));
+  }
 }
 
 export async function removeAvatar(session: string) {
-  await transaction(db => db.query("delete from avatars where session_id = $1", [session]));
+  const keys = await transaction(async db => (await db.query("delete from avatars where session_id = $1 returning object_key", [session])).rows.map(r => r.object_key as string | null));
+  await forget(keys);
   return { ok: true };
 }
 
+type StoredPhoto = { image: Buffer | null; object_key: string | null } | undefined;
+const photoBytes = async (row: StoredPhoto) => !row ? null : row.object_key ? getPhoto(row.object_key) : row.image;
+
 export async function ownAvatar(session: string) {
-  return transaction(async db => ((await db.query("select image from avatars where session_id = $1", [session])).rows[0]?.image ?? null) as Buffer | null, true);
+  return photoBytes(await transaction(async db => (await db.query("select image, object_key from avatars where session_id = $1", [session])).rows[0] as StoredPhoto, true));
 }
 
 /** Another player's photo, only for someone who shares that league. */
 export async function memberAvatar(session: string, memberId: string) {
   if (!isId(memberId)) return null;
-  return transaction(async db => ((await db.query(
-    `select a.image from members them join members me on me.league_id = them.league_id and me.session_id = $1
-       join avatars a on a.session_id = them.session_id where them.id = $2`, [session, memberId])).rows[0]?.image ?? null) as Buffer | null, true);
+  return photoBytes(await transaction(async db => (await db.query(
+    `select a.image, a.object_key from members them join members me on me.league_id = them.league_id and me.session_id = $1
+       join avatars a on a.session_id = them.session_id where them.id = $2`, [session, memberId])).rows[0] as StoredPhoto, true));
 }

@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import type { invitePreview } from "@/server/league/service";
 import { api, ApiError, km } from "./client";
 import { Mark } from "./mark";
-import { seatColour } from "./seats";
+import { areaByKey } from "./areas";
+import { maxPlayers, seatColour } from "./seats";
 import { SetupForm, type Draft } from "./setup-form";
 import RealMap from "./real-map";
 
@@ -49,9 +50,9 @@ export function InviteView({ token, draft, onChange, onSubmit, onDrop }: {
   </section>;
 
   const captainSeat = preview.players.find(p => p.nickname === preview.captain)?.seat ?? 1;
-  const spots = 4 - preview.players.length;
+  const spots = maxPlayers - preview.players.length;
   const pins = preview.places.map(p => ({
-    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, colour: seatColour(p.seat), initials: p.holder ? initials(p.holder) : "?",
+    idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, polygon: areaByKey(p.area)?.polygon, colour: seatColour(p.seat), initials: p.holder ? initials(p.holder) : "?",
     status: p.holder ? `${p.holder} holds it with ${km(p.metres)} km` : "nobody holds it yet",
   }));
 

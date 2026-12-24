@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, avatarChanged } from "./avatar";
 import { flash } from "./flash";
+import { api } from "./client";
+import { ThemeToggle } from "./theme-toggle";
 
 const authClient = createAuthClient();
 
@@ -26,12 +28,13 @@ export function useOwnPhoto() {
   return `/api/play/avatar?v=${version}`;
 }
 
-/** Who you are, in the header: "Sign in" for guests; once signed in, your face opens a menu. */
+/** The header's one menu: your leagues, account pages and light or dark. Guests also get a "Sign in" pill. */
 export function AccountChip() {
   const user = useAccount();
   const photo = useOwnPhoto();
   const path = usePathname();
   const [openOn, setOpenOn] = useState("");
+  const [leagues, setLeagues] = useState<{ id: string; name: string }[]>([]);
   const box = useRef<HTMLDivElement>(null);
   // Moving to another page closes the menu.
   const open = openOn === path;
@@ -46,9 +49,17 @@ export function AccountChip() {
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
   }, [open]);
 
+  // Read the list when the menu is opened, so it is never stale.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    api<{ leagues: { id: string; name: string }[] }>("/session", "POST", {}).then(r => { if (live) setLeagues(r.leagues); }, () => {});
+    return () => { live = false; };
+  }, [open]);
+
   if (user === undefined) return <span className="rw-me" aria-hidden="true"><span className="rw-face rw-face-wait"/></span>;
-  if (!user) return <Link href="/account" className="rw-signin">Sign in</Link>;
-  const first = (user.name || user.email).trim().split(/\s+/)[0];
+  const first = user ? (user.name || user.email).trim().split(/\s+/)[0] : "";
+  const close = () => setOpenOn("");
 
   async function signOut() {
     flash("out");
@@ -59,14 +70,18 @@ export function AccountChip() {
   }
 
   return <div className="rw-account" ref={box}>
-    <button type="button" className="rw-me" aria-expanded={open} aria-controls="account-menu" aria-label={`Your account: ${user.name || user.email}`} onClick={() => setOpenOn(open ? "" : path)}>
-      <Avatar src={photo} name={first} size={34}/><span className="rw-me-name">{first}</span><span className="rw-caret" aria-hidden="true"/>
+    {!user && <Link href="/account" className="rw-signin">Sign in</Link>}
+    <button type="button" className="rw-me" aria-expanded={open} aria-controls="account-menu" aria-label={user ? `Your account: ${user.name || user.email}` : "Menu"} onClick={() => setOpenOn(open ? "" : path)}>
+      {user ? <><Avatar src={photo} name={first} size={34}/><span className="rw-me-name">{first}</span><span className="rw-caret" aria-hidden="true"/></> : <span className="rw-burger" aria-hidden="true"/>}
     </button>
     {open && <div className="rw-menu" id="account-menu">
-      <p><strong>{user.name || first}</strong><small>{user.email}</small></p>
-      <Link href="/account" onClick={() => setOpenOn("")}>Profile</Link>
-      <Link href="/settings" onClick={() => setOpenOn("")}>Settings</Link>
-      <button type="button" onClick={signOut}>Sign out</button>
+      {user && <p><strong>{user.name || first}</strong><small>{user.email}</small></p>}
+      <Link href="/leagues" onClick={close}>My leagues</Link>
+      {leagues.slice(0, 5).map(l => <Link key={l.id} className="rw-menu-league" href={`/play/leagues/${l.id}`} onClick={close}>{l.name}</Link>)}
+      {user && <Link href="/account" onClick={close}>Profile</Link>}
+      <Link href="/settings" onClick={close}>Settings</Link>
+      <div className="rw-menu-theme"><span>Dark mode</span><ThemeToggle/></div>
+      {user && <button type="button" onClick={signOut}>Sign out</button>}
     </div>}
   </div>;
 }

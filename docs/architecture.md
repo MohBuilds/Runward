@@ -53,7 +53,11 @@ Returning players see summaries of their leagues (`leagueSummaries`) on the home
 
 ## Photos
 
-A photo is optional. The browser crops it to a 256px square JPEG, and the server accepts only a JPEG up to 120 KB and stores it in Postgres (`avatars`, one per session, removed with the session). It is served privately to its owner and to people who share a league with them, never publicly. A guest's photo follows them into an account on first sign-in.
+A photo is optional. The browser crops it to a 256px square JPEG, and the server accepts only a JPEG up to 120 KB and stores it in a private Neon Storage bucket (`whorunhere`), with the key in `avatars` (one per session). Without a bucket, as in local Docker, the bytes stay in Postgres. A stored photo is deleted when no row points at it. It is served privately to its owner and to people who share a league with them, never publicly. A guest's photo follows them into an account on first sign-in.
+
+## Areas and league admin
+
+A Lagos league plays for three built-in shapes (`src/app/play/areas.ts`); `places.area` names the shape and distance counts anywhere inside it. Other cities keep three circles around pins. A league holds up to ten players. The captain renames it, removes players, sends invite links (optionally naming who it is for) and, before the season, changes places.
 
 ## Live updates
 The board asks `/api/play/leagues/[id]/live` for a sealed query on its league's `last_action_at`. Only members get one. When it changes, Neon Realtime tells the browser, which reloads the board.

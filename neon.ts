@@ -25,6 +25,8 @@ export default defineConfig({
   buckets: {
     // "private" is the default; use "public_read" for anonymous reads
     uploads: { access: "private" },
+    // Player photos.
+    whorunhere: { access: "private" },
   },
   // Branch policy: per-branch tuning
   branch: (branch) => {

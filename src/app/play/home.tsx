@@ -4,21 +4,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeagueSummary } from "@/server/league/service";
-import { useAccount } from "./account-chip";
 import { uploadAvatar } from "./avatar";
-import { api, km, requestId, track } from "./client";
+import { api, requestId, track } from "./client";
 import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
-import { emptyDraft, SetupForm } from "./setup-form";
+import { emptyDraft, playsAreas, SetupForm } from "./setup-form";
 import { Shell } from "./shell";
 
 const inviteKey = "whorunshere.invite";
+const nameKey = "whorunshere.invitee";
 
 /** The token arrives in the URL fragment, which browsers never send to a server. */
 function readInvite() {
-  const match = location.hash.match(/^#join=([A-Za-z0-9_-]{20,})$/);
+  const match = location.hash.match(/^#join=([A-Za-z0-9_-]{20,})(?:&name=([^&]*))?$/);
   if (match) {
     sessionStorage.setItem(inviteKey, match[1]);
+    // The name the captain typed when sending this link, offered as the nickname.
+    try { sessionStorage.setItem(nameKey, decodeURIComponent(match[2] ?? "").slice(0, 24)); } catch {}
     history.replaceState(null, "", location.pathname);
   }
   return sessionStorage.getItem(inviteKey);
@@ -32,7 +34,6 @@ export default function Home() {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [draft, setDraft] = useState(emptyDraft);
-  const account = useAccount();
   const sent = useRef({ id: "", body: "" });
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -51,7 +52,11 @@ export default function Home() {
   }, [session]);
 
   useEffect(() => {
-    const start = setTimeout(() => { setInvite(readInvite()); setStarting(location.hash === "#start"); connect(); });
+    const start = setTimeout(() => {
+      setInvite(readInvite()); setStarting(location.hash === "#start"); connect();
+      const name = sessionStorage.getItem(nameKey);
+      if (name) setDraft(old => old.nickname ? old : { ...old, nickname: name });
+    });
     const onHash = () => { setInvite(readInvite()); setStarting(location.hash === "#start"); };
     addEventListener("hashchange", onHash);
     return () => { clearTimeout(start); removeEventListener("hashchange", onHash); };
@@ -71,7 +76,7 @@ export default function Home() {
       result = await api("/join", "POST", { token: invite, nickname, consent });
       sessionStorage.removeItem(inviteKey);
     } else {
-      const fields = { name, nickname, places: places.map(p => ({ ...p, label: p.label.trim() })), gpsOnly, consent };
+      const fields = { name, nickname, gpsOnly, consent, ...(playsAreas(draft) ? { areas: "lagos" } : { places: places.map(p => ({ ...p, label: p.label.trim() })) }) };
       // Same details keep the same ID, so a retry cannot create a second league.
       const body = JSON.stringify(fields);
       if (sent.current.body !== body) sent.current = { id: requestId(), body };
@@ -94,51 +99,30 @@ export default function Home() {
       <SetupForm joining={false} draft={draft} onChange={setDraft} onSubmit={submit}/>
     </section> : <>
       {problem}
-      {leagues === null && !error ? <p role="status" className="rw-note">Opening…</p> : leagues?.length ? <YourLeagues leagues={leagues} guest={account === null}/> : <>
       <div className="season-cover">
         <div className="season-intro">
           <p className="season-label">A walking &amp; running league for friends</p>
           <h1>Who runs<br/><em>your park?</em></h1>
-          <p>Challenge your friends to claim three local spots. Walk or run the furthest at a place this week to hold it.</p>
+          <p>Challenge your friends to claim three parts of town. Walk or run the furthest in one this week to hold it.</p>
           <button type="button" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
-          <small>2–4 players · Free in your browser</small>
+          <small>2–10 players · Free in your browser</small>
+          {!!leagues?.length && <p><Link href="/leagues">Go to my leagues →</Link></p>}
         </div>
         <aside className="season-bib" aria-label="Season format">
           <div className="bib-top"><Mark size={32} dot="currentColor"/><strong>Season pass</strong></div>
           <div className="bib-distance"><strong>04</strong><span>weeks</span></div>
-          <div className="bib-foot"><span>Three local places</span><b>One league</b></div>
+          <div className="bib-foot"><span>Three places to hold</span><b>One league</b></div>
         </aside>
       </div>
       <section className="season-guide" aria-labelledby="season-guide-title">
         <h2 id="season-guide-title">How a season unfolds</h2>
         <ol>
-          <li><small>Before you head out</small><div><h3>Pick your places.</h3><p>Choose three public spots you already visit. Send one invite link to the friends you want to challenge.</p></div></li>
+          <li><small>Before you head out</small><div><h3>Start your league.</h3><p>In Lagos you play for West, Mainland and Island; elsewhere choose three public spots. Send one invite link to the friends you want to challenge.</p></div></li>
           <li><small>On your next outing</small><div><h3>Take the long loop.</h3><p>Start a GPS outing. Every kilometre inside a spot counts at any pace. Go further there than anyone else this week and you take the lead.</p></div></li>
           <li><small>At the weekly close</small><div><h3>Hold the park.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
         </ol>
         <p className="rw-note">Your friends see your distances. Your route stays private.</p>
       </section>
-      </>}
     </>}
   </Shell>;
-}
-
-const stage = (l: LeagueSummary) => l.phase === "waiting" ? "Waiting for a friend" : l.phase === "finished" ? "Season over" : `Week ${l.week} of 4`;
-
-/** A returning player starts from their leagues, not the pitch. */
-function YourLeagues({ leagues, guest }: { leagues: LeagueSummary[]; guest: boolean }) {
-  return <section className="rw-yours" aria-labelledby="yours-title">
-    <p className="season-label">Welcome back</p>
-    <h1 id="yours-title">Your <em>leagues</em></h1>
-    <ul className="rw-league-cards">{leagues.map(l => <li key={l.id}>
-      <Link href={`/play/leagues/${l.id}`}>
-        <small>{stage(l)} · {l.players} {l.players === 1 ? "player" : "players"}</small>
-        <strong>{l.name}</strong>
-        <span>{l.phase === "waiting" ? "Invite a friend to start week 1" : `You hold ${l.holds} of ${l.places}`}{l.phase !== "finished" && ` · ${km(l.metres)} km ${l.phase === "waiting" ? "head start" : "this week"}`}</span>
-        <b aria-hidden="true">→</b>
-      </Link>
-    </li>)}</ul>
-    {guest && <p className="rw-guest-note"><strong>These leagues live in this browser only.</strong> <Link href="/account">Sign in</Link> to keep them on every phone and computer.</p>}
-    <button type="button" className="rw-secondary" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start another league</button>
-  </section>;
 }

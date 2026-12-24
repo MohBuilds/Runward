@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Who Runs Here",
     short_name: "Who Runs Here",
     description: "Walk or run with friends and take over places.",
-    start_url: "/",
+    start_url: "/leagues",
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#ffffff",
