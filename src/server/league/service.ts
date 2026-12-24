@@ -98,6 +98,10 @@ export async function accountSession(userId: string, deviceToken: string | undef
       where m.session_id = s.id and s.token_hash = $2 and s.user_id is null
         and not exists (select 1 from members mine where mine.league_id = m.league_id and mine.session_id = $1)`,
       [account, digest(deviceToken)]);
+    // A photo added as a guest comes along, unless the account already has one.
+    if (deviceToken) await db.query(`insert into avatars (session_id, image, updated_at)
+      select $1, a.image, a.updated_at from avatars a join sessions s on s.id = a.session_id where s.token_hash = $2 and s.user_id is null
+      on conflict (session_id) do nothing`, [account, digest(deviceToken)]);
     return account;
   });
 }
@@ -306,7 +310,8 @@ const scoresOf = async (db: Db, seasonId: string): Promise<Score[]> =>
 const headStartOf = async (db: Db, leagueId: string): Promise<Score[]> =>
   (await db.query("select member_id as member, place_idx as place, 1 as week, metres, verified from entries where league_id = $1 and season_id is null and deleted_at is null", [leagueId])).rows;
 const membersOf = async (db: Db, leagueId: string) =>
-  (await db.query("select id, nickname from members where league_id = $1 order by seat", [leagueId])).rows as { id: string; nickname: string }[];
+  (await db.query("select m.id, m.nickname, a.updated_at from members m left join avatars a on a.session_id = m.session_id where m.league_id = $1 order by m.seat", [leagueId]))
+    .rows.map(r => ({ id: r.id as string, nickname: r.nickname as string, avatar: r.updated_at ? `/api/play/avatar/${r.id}?v=${(r.updated_at as Date).getTime()}` : null }));
 
 /**
  * The open week, provided the draft was written for it. No backdating.
@@ -571,7 +576,7 @@ export async function board(session: string, leagueId: string, now: Date) {
       canInvite: me.role === "captain" && !(await joinBlock(db, leagueId, now)),
       canEditPlaces: me.role === "captain" && !season,
       season: season ? { seq: season.seq, week: shownWeek, endsAt: weekEnd(season.starts_at, shownWeek).toISOString() } : null,
-      members: members.map(m => ({ id: m.id, nickname: m.nickname })),
+      members: members.map(m => ({ id: m.id, nickname: m.nickname, avatar: m.avatar })),
       places: places.map(p => {
         const rows = ranking(scores, ids, p.idx, shownWeek);
         return { ...p, ranking: rows, holder: holderOf(rows) };
@@ -739,4 +744,33 @@ export async function unpairRecorder(token: string | undefined) {
   if (!token) return { ok: true };
   await transaction(db => db.query("delete from recorder_connections where token_hash = $1", [digest(token)]));
   return { ok: true };
+}
+
+const MAX_PHOTO = 120_000;
+
+/** Store the caller's photo. Only a small JPEG is accepted: the browser resizes before sending. */
+export async function setAvatar(session: string, image: unknown, now: Date) {
+  const data = typeof image === "string" ? /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(image)?.[1] : undefined;
+  const bytes = data ? Buffer.from(data, "base64") : null;
+  if (!bytes || bytes.length > MAX_PHOTO || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw fail(400, "invalid", "That photo could not be read. Try another one.");
+  await transaction(db => db.query("insert into avatars (session_id, image, updated_at) values ($1,$2,$3) on conflict (session_id) do update set image = excluded.image, updated_at = excluded.updated_at",
+    [session, bytes, now]));
+  return { ok: true };
+}
+
+export async function removeAvatar(session: string) {
+  await transaction(db => db.query("delete from avatars where session_id = $1", [session]));
+  return { ok: true };
+}
+
+export async function ownAvatar(session: string) {
+  return transaction(async db => ((await db.query("select image from avatars where session_id = $1", [session])).rows[0]?.image ?? null) as Buffer | null, true);
+}
+
+/** Another player's photo, only for someone who shares that league. */
+export async function memberAvatar(session: string, memberId: string) {
+  if (!isId(memberId)) return null;
+  return transaction(async db => ((await db.query(
+    `select a.image from members them join members me on me.league_id = them.league_id and me.session_id = $1
+       join avatars a on a.session_id = them.session_id where them.id = $2`, [session, memberId])).rows[0]?.image ?? null) as Buffer | null, true);
 }

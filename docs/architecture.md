@@ -51,6 +51,10 @@ A random token in an HTTP-only cookie (`wrh_session`) identifies one browser, so
 
 Returning players see summaries of their leagues (`leagueSummaries`) on the home page; signed-in players get a profile (`POST /api/play/profile`: total, GPS and typed distance, outings, places held, the last eight weeks). Guests are told on the home page and the board that their leagues live in one browser, with a sign-in link that returns to the board (`/account?next=…`, only league paths are accepted). "Forgot password" uses Neon Auth's `requestPasswordReset`, and the emailed link lands on `/account?token=…`.
 
+## Photos
+
+A photo is optional. The browser crops it to a 256px square JPEG, and the server accepts only a JPEG up to 120 KB and stores it in Postgres (`avatars`, one per session, removed with the session). It is served privately to its owner and to people who share a league with them, never publicly. A guest's photo follows them into an account on first sign-in.
+
 ## Live updates
 The board asks `/api/play/leagues/[id]/live` for a sealed query on its league's `last_action_at`. Only members get one. When it changes, Neon Realtime tells the browser, which reloads the board.
 
