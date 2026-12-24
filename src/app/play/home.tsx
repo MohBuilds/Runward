@@ -90,10 +90,11 @@ export default function Home() {
 
   return <Shell>
     {invite === undefined ? <p role="status">Opening…</p> : invite ? <>
+      <button type="button" className="rw-back" onClick={dropInvite}><span aria-hidden="true"/>Home</button>
       {problem}
       <InviteView token={invite} draft={draft} onChange={setDraft} onSubmit={submit} onDrop={dropInvite}/>
     </> : starting ? <section className="rw-form">
-      <button type="button" className="rw-link" onClick={() => { history.replaceState(null, "", location.pathname + location.search); setStarting(false); }}>← Home</button>
+      <button type="button" className="rw-back" onClick={() => { history.replaceState(null, "", location.pathname + location.search); setStarting(false); }}><span aria-hidden="true"/>Home</button>
       <h1 ref={heading} tabIndex={-1}>Start a league</h1>
       {problem}
       <SetupForm joining={false} draft={draft} onChange={setDraft} onSubmit={submit}/>

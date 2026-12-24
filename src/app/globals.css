@@ -502,3 +502,53 @@ body{margin:0;background:var(--bg)}
 @media (display-mode: standalone){
   body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 }
+
+/* City and Lagos areas. */
+.rw .rw-areas ul{list-style:none;padding:0;margin:0 0 10px;display:grid;gap:8px}
+.rw .rw-areas li{display:block;margin:0;padding:0;border:0}
+.rw .rw-areas li button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:10px 14px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-left:5px solid var(--club);font-weight:400}
+.rw .rw-areas li button:hover:not(:disabled){background:var(--raised)}
+.rw .rw-areas li button[aria-pressed=true]{background:var(--raised);border-color:var(--text);border-left-color:var(--club)}
+.rw-areas small{color:var(--muted);font-size:13px}
+.rw .rw-areas .rw-realmap{height:300px;border-radius:12px;overflow:hidden;margin-bottom:14px}
+
+/* The one way back. */
+.rw a.rw-back,.rw button.rw-back:where(:not(.maplibregl-ctrl *)){display:inline-flex;align-items:center;justify-self:start;gap:8px;min-height:44px;max-width:100%;margin-top:6px;padding:0 14px 0 4px;border:0;background:transparent;color:var(--text);font-size:15px;font-weight:600;text-decoration:none}
+.rw button.rw-back:hover:not(:disabled){background:transparent}
+.rw-back span{width:10px;height:10px;border-left:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:rotate(45deg);flex:none}
+.rw a.rw-brand{min-height:44px}
+
+/* Phone tab bar. */
+.rw-tabs{display:none}
+@media(max-width:760px){
+  .rw-tabs{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .rw .rw-tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;color:var(--muted);font-size:12px;font-weight:600;text-decoration:none}
+  .rw .rw-tabs a[aria-current=page]{color:#f45d1e}
+  .rw:has(.rw-tabs){padding-bottom:76px}
+}
+
+/* The map: its own controls, and filling the screen. */
+.rw-realmap-wrap{position:relative}
+.rw-maptools{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:2}
+.rw .rw-maptools button{min-height:40px;padding:0 12px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-size:13px;box-shadow:0 2px 8px #0002}
+.rw .rw-maptools button:hover:not(:disabled){background:var(--raised)}
+.rw .maplibregl-popup-content{background:var(--bg);color:var(--text);font-weight:700;border-radius:8px;padding:8px 12px}
+.rw-board .rw-mapside:has(.rw-full){position:static;z-index:auto}
+.rw .rw-realmap-wrap.rw-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg);padding-top:env(safe-area-inset-top)}
+.rw .rw-board .rw-mapside .rw-full .rw-realmap,.rw .rw-full .rw-realmap{flex:1;height:auto;min-height:0;border-radius:0}
+.rw-full .rw-maptools{top:calc(10px + env(safe-area-inset-top))}
+.rw-mappanel{border-top:1px solid var(--line);padding:12px 16px calc(14px + env(safe-area-inset-bottom));max-width:640px;width:100%;margin:0 auto;box-sizing:border-box}
+.rw .rw-mappanel p{margin:0 0 8px}
+.rw .rw-mappanel .rw-selector{margin-bottom:10px}
+.rw .rw-mappanel>button{width:100%}
+
+/* Pages slide the way you are going. */
+::view-transition-old(.nav-forward){animation:rw-out-left .18s ease-in both}
+::view-transition-new(.nav-forward){animation:rw-in-right .24s ease-out both}
+::view-transition-old(.nav-back){animation:rw-out-right .18s ease-in both}
+::view-transition-new(.nav-back){animation:rw-in-left .24s ease-out both}
+@keyframes rw-out-left{to{opacity:0;transform:translateX(-28px)}}
+@keyframes rw-out-right{to{opacity:0;transform:translateX(28px)}}
+@keyframes rw-in-right{from{opacity:0;transform:translateX(28px)}}
+@keyframes rw-in-left{from{opacity:0;transform:translateX(-28px)}}
+@media (prefers-reduced-motion:reduce){::view-transition-old(*),::view-transition-new(*){animation:none!important}}

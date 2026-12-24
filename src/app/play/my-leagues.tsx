@@ -24,7 +24,7 @@ export default function MyLeagues() {
   }, []);
   useEffect(() => { const start = setTimeout(load); return () => clearTimeout(start); }, [load]);
 
-  return <Shell>
+  return <Shell back={{ href: "/", label: "Home" }}>
     <section className="rw-yours" aria-labelledby="yours-title">
       <p className="season-label">Welcome back</p>
       <h1 id="yours-title">Your <em>leagues</em></h1>
@@ -32,7 +32,7 @@ export default function MyLeagues() {
       {!leagues && !error && <p role="status" className="rw-note">Opening…</p>}
       {leagues && !leagues.length && <p>You are not in a league yet. Start one, or open an invite link a friend sent you.</p>}
       {!!leagues?.length && <ul className="rw-league-cards">{leagues.map(l => <li key={l.id}>
-        <Link href={`/play/leagues/${l.id}`}>
+        <Link href={`/play/leagues/${l.id}`} transitionTypes={["nav-forward"]}>
           <small>{stage(l)} · {l.players} {l.players === 1 ? "player" : "players"}</small>
           <strong>{l.name}</strong>
           <span>{l.phase === "waiting" ? "Invite a friend to start week 1" : `You hold ${l.holds} of ${l.places}`}{l.phase !== "finished" && ` · ${km(l.metres)} km ${l.phase === "waiting" ? "head start" : "this week"}`}</span>

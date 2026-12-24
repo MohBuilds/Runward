@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const user = await signedInUser();
-  return <Shell><SettingsForm user={user && { name: user.name, email: user.email }}/></Shell>;
+  return <Shell back={{ href: "/account", label: "Me" }}><SettingsForm user={user && { name: user.name, email: user.email }}/></Shell>;
 }

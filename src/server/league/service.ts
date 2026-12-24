@@ -295,6 +295,8 @@ export async function updatePlaces(session: string, leagueId: string, body: Reco
     await lockLeague(db, leagueId, now);
     if (me.role !== "captain") throw fail(403, "captain_only", "Only the captain can change the places.");
     if (await latestSeason(db, leagueId)) throw fail(409, "started", "The season has started, so the places are fixed.");
+    // Saving plain places over drawn areas would shrink them to small circles.
+    if (body.areas !== "lagos" && (await placesOf(db, leagueId)).some(p => p.area)) throw fail(409, "areas", "This league plays for the Lagos areas, which are fixed.");
     if (await gpsOnlyLeague(db, leagueId)) needPins(labels);
     // Head-start distance belongs to the old places, so it goes with them (entries cascade from places).
     await db.query("delete from places where league_id = $1", [leagueId]);

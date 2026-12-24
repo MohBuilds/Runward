@@ -49,6 +49,8 @@ Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the 
 - **Faces**: a round photo ringed in the player's colour, their initial when there is none. On the map the holder's face is the pin and the others chasing that place sit small beside it. A face marks a place someone holds or contests, never where they are.
 - **League page**: name and Settings, one headline, the map beside the place card (map first and alone on phones), then the players with who is active this week. Anything set once lives in league settings, not here.
 - **Lagos areas**: West, Mainland and Island are drawn shapes. A crowded pin shows three chasers and a count.
+- **Back bar**: every inner page has one, top left, naming the parent page and always going there. **Tab bar**: on phones, app pages have Leagues, Map (the last league) and Me. Pages slide the way you are going.
+- **Map**: tap an area or face; "Full screen" moves with one finger and keeps the leader, gap and Start underneath. "Find me" shows only your own position.
 - **Header menu**: the brand always opens the introduction. One menu holds My leagues, Profile, Settings, light or dark and Sign out; guests also see a Sign in pill.
 - **Settings**: one row per thing (photo, name, password, appearance, alerts, your data), label on the left, stacked on phones.
 

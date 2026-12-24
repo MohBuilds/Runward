@@ -9,6 +9,7 @@ import { inviteLink as makeLink } from "./invite-link";
 import { watchLeague } from "./live";
 import { Mark } from "./mark";
 import { seatColour } from "./seats";
+import { lastLeagueKey } from "./tab-bar";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
 import { RecorderLink } from "./recorder-link";
@@ -62,6 +63,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     try {
       const board = await api<Board>(`/leagues/${id}`);
       setData(board);
+      localStorage.setItem(lastLeagueKey, id);
       // Drop an edit whose entry has closed or been removed elsewhere.
       setEditing(old => old && (board.entries.find(e => e.id === old.id) ?? null));
       setLoadError("");
@@ -97,7 +99,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     if (focusOn.target === "distance") element?.scrollIntoView({ block: "center" });
   }, [focusOn]);
 
-  if (!data) return <Shell>
+  if (!data) return <Shell back={{ href: "/leagues", label: "My leagues" }}>
     <p role="status">{loadError || "Opening your league…"}</p>
     {loadError && <p><button type="button" onClick={refresh}>Try again</button> <Link href="/leagues">My leagues</Link></p>}
   </Shell>;
@@ -113,7 +115,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const pins = data.places.map(p => ({
     idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, polygon: areaByKey(p.area)?.polygon, colour: colour(p.holder), status: statusOf(data, p),
     initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
-    faces: p.ranking.filter(r => r.metres > 0).map(r => ({ src: data.members.find(m => m.id === r.member)?.avatar ?? null, initial: nickname(r.member).slice(0, 1).toUpperCase(), colour: colour(r.member), holder: r.member === p.holder })),
+    faces: p.ranking.filter(r => r.metres > 0).map(r => ({ title: `${who(r.member)} · ${km(r.metres)} km`, src: data.members.find(m => m.id === r.member)?.avatar ?? null, initial: nickname(r.member).slice(0, 1).toUpperCase(), colour: colour(r.member), holder: r.member === p.holder })),
   }));
   const points = (member: string) => data.table.find(r => r.member === member)?.points ?? 0;
   // The areas where GPS distance counts. A place without a pin takes typed distance only.
@@ -242,13 +244,13 @@ export default function LeagueBoard({ id }: { id: string }) {
   // Only people who have gone somewhere here, and you: ten empty rows would bury the race.
   const shown = rows.filter(r => r.metres > 0 || r.id === me);
 
-  return <Shell>
+  return <Shell back={{ href: "/leagues", label: "My leagues" }}>
     <div className="rw-league-head">
       <div>
         <p className="rw-league-name">{data.name}</p>
         <p>{phase === "active" ? `Season ${season!.seq} · Week ${season!.week} of 4 · Closes ${deadline}` : phase === "waiting" ? "Not started yet" : `Season ${season!.seq} finished`}</p>
       </div>
-      <Link className="rw-button rw-secondary" href={`/play/leagues/${id}/settings`}>{data.captain ? "Settings" : "League info"}</Link>
+      <Link className="rw-button rw-secondary" href={`/play/leagues/${id}/settings`} transitionTypes={["nav-forward"]}>{data.captain ? "Settings" : "League info"}</Link>
     </div>
     <div className="rw-week">
       {phase === "active" ? nearest ? <>
@@ -269,12 +271,14 @@ export default function LeagueBoard({ id }: { id: string }) {
       <button type="button" onClick={() => { track("nudge_shared", id); share(nudgeText()); }}>Nudge the group</button>
     </section>}
 
-    {phase === "waiting" && invite}
-
     {tracking ? <LiveOuting league={id} zones={zones} mapZones={pins} week={openWeek} colour={colour(me)} onSaved={outingSaved}
       onClose={() => { setTracking(false); setResumable(false); }}/> : <div className="rw-board">
       <div className="rw-mapside">
-        <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)}/>
+        <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)} locate panel={close => <>
+          <p><strong>{current.label}</strong> {statusOf(data, current)}</p>
+          <p>{situation(rows, me)} <strong>{phase === "active" ? nextStep(rows, me) : ""}</strong></p>
+          {canLog && <button type="button" onClick={() => { close(); if (gps) startOuting(); else setFocusOn({ target: "distance" }); }}>{gps ? "Start a GPS outing" : "Log distance"}</button>}
+        </>}/>
         {trace && <p className="rw-note">Your route inside {data.places[trace.place].label}: {km(trace.metres)} km. Only you can see it. <button type="button" className="rw-link" onClick={() => setTrace(null)}>Hide</button></p>}
       </div>
       <section className="rw-place" data-state={cardState(rows, me)} aria-labelledby="place-name">
@@ -302,6 +306,8 @@ export default function LeagueBoard({ id }: { id: string }) {
         <p role="status" className="rw-notice">{notice}</p>
       </section>
     </div>}
+
+    {phase === "waiting" && invite}
 
     <section className="rw-members" aria-labelledby="members-title">
       <div>

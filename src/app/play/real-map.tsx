@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 /** A place drawn on the map: its pin, and its area as a circle in the holder's colour. */
 export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; polygon?: Point[]; colour: string; initials: string; status: string; faces?: Face[] };
 /** Who is at a place: the holder first, then the friends chasing them. */
-export type Face = { src: string | null; initial: string; colour: string; holder: boolean };
+export type Face = { src: string | null; initial: string; colour: string; holder: boolean; title?: string };
 type Point = [lat: number, lon: number];
 
 const lagos: [number, number] = [3.39, 6.47];
@@ -44,21 +44,28 @@ const resolve = (colour: string, el: Element) => colour.startsWith("var(") ? get
  * During an outing it also shows your own position and route; after one, your trace. Only ever yours.
  * With onPick, a tap on the map drops a pin (used to place a league's own places).
  */
-export default function RealMap({ zones, selected, onSelect, me, route, trace, traceColour, onPick, focus, label = "Map of the places" }: {
+export default function RealMap({ zones, selected, onSelect, me, route, trace, traceColour, onPick, focus, locate, panel, label = "Map of the places" }: {
   zones: MapZone[]; selected: number; onSelect: (idx: number) => void;
   me?: { lat: number; lon: number; accuracy: number } | null; route?: Point[]; trace?: Point[] | null; traceColour?: string;
   onPick?: (lat: number, lon: number) => void; focus?: { lat: number; lon: number; zoom?: number } | null; label?: string;
+  /** Offers a button that shows your own position, to you only. */
+  locate?: boolean;
+  /** When given, the map can fill the screen, with this under it. */
+  panel?: (close: () => void) => React.ReactNode;
 }) {
+  const [full, setFull] = useState(false);
+  const shown = useRef(selected);
+  const popup = useRef<{ remove: () => void } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const markers = useRef<Marker[]>([]);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(0);
-  const latest = useRef({ zones, selected, onSelect, me, route, trace, traceColour, onPick });
+  const latest = useRef({ zones, selected, onSelect, me, route, trace, traceColour, onPick, locate });
   const fitted = useRef("");
   const drawnPins = useRef("");
   // The map's own listeners read the newest props through this. Declared first, so it runs before the drawing below.
-  useEffect(() => { latest.current = { zones, selected, onSelect, me, route, trace, traceColour, onPick }; });
+  useEffect(() => { latest.current = { zones, selected, onSelect, me, route, trace, traceColour, onPick, locate }; });
 
   // Create the map once; rebuild its layers whenever the style (light or dark) loads.
   useEffect(() => {
@@ -72,6 +79,9 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
         const m = new maplibre.Map({ container: box.current, style: styleFor(document.documentElement.dataset.theme), center: lagos, zoom: 11, attributionControl: { compact: true }, cooperativeGestures: !latest.current.onPick });
         map.current = m;
         m.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
+        if (latest.current.locate) m.addControl(new maplibre.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
+        // Tapping anywhere inside an area picks it, not only its pin.
+        m.on("click", "zones-fill", e => { if (!latest.current.onPick) latest.current.onSelect(Number(e.features?.[0]?.properties.idx)); });
         m.on("style.load", () => {
           m.addSource("zones", { type: "geojson", data: empty });
           m.addSource("route", { type: "geojson", data: empty });
@@ -102,7 +112,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     const { zones, selected, me, route, trace, traceColour } = latest.current;
     const placed = zones.filter(z => z.lat !== null && z.lon !== null);
     (m.getSource("zones") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: placed.map(z => ({
-      type: "Feature", properties: { colour: resolve(z.colour, box.current!), selected: z.idx === selected },
+      type: "Feature", properties: { idx: z.idx, colour: resolve(z.colour, box.current!), selected: z.idx === selected },
       geometry: { type: "Polygon", coordinates: [outline(z)] },
     })) });
     (m.getSource("route") as GeoJSONSource | undefined)?.setData(route && route.length > 1 ? line(route) : empty);
@@ -117,6 +127,11 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     if (pinKey !== drawnPins.current) import("maplibre-gl").then(maplibre => {
       drawnPins.current = pinKey;
       markers.current.forEach(mk => mk.remove());
+      // Who a face is and how far they have gone, in a bubble over the area.
+      const tell = (z: MapZone, f?: Face) => {
+        popup.current?.remove();
+        if (f?.title) popup.current = new maplibre.Popup({ closeButton: false, offset: 34 }).setLngLat([z.lon!, z.lat!]).setText(f.title).addTo(m);
+      };
       markers.current = placed.map(z => {
         const pin = document.createElement("button");
         pin.type = "button";
@@ -134,6 +149,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
           for (const f of chasing.slice(0, 3)) {
             const small = face(f, document.createElement("i"));
             small.style.setProperty("--ring", f.colour);
+            small.addEventListener("click", e => { e.stopPropagation(); latest.current.onSelect(z.idx); tell(z, f); });
             stack.append(small);
           }
           if (chasing.length > 3) {
@@ -145,7 +161,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
           pin.append(stack);
         }
         pin.querySelector("span")!.textContent = z.label;
-        pin.addEventListener("click", e => { e.stopPropagation(); latest.current.onSelect(z.idx); });
+        pin.addEventListener("click", e => { e.stopPropagation(); latest.current.onSelect(z.idx); tell(z, lead); });
         // MapLibre positions the marker element with a transform, so the pin sits inside a plain wrapper.
         const holder = document.createElement("div");
         holder.className = "rw-marker";
@@ -166,15 +182,57 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     }
   }, [ready, zones, selected, me, route, trace, traceColour]);
 
+  // Picking a place moves the map to it. The first view still shows them all.
+  useEffect(() => {
+    const m = map.current, z = latest.current.zones.find(z => z.idx === selected);
+    if (!m || !ready || shown.current === selected) return;
+    shown.current = selected;
+    if (latest.current.onPick || latest.current.me || !z || z.lat === null || z.lon === null) return;
+    import("maplibre-gl").then(maplibre => {
+      const bounds = new maplibre.LngLatBounds();
+      for (const p of outline(z)) bounds.extend(p);
+      m.fitBounds(bounds, { padding: 40, maxZoom: 14, duration: 500 });
+    });
+  }, [ready, selected]);
+
+  // Full screen: one finger moves the map, and the page behind stays put.
+  useEffect(() => {
+    const gestures = map.current?.cooperativeGestures;
+    if (!full) return;
+    gestures?.disable();
+    document.body.style.overflow = "hidden";
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
+    document.addEventListener("keydown", escape);
+    return () => { gestures?.enable(); document.body.style.overflow = ""; document.removeEventListener("keydown", escape); };
+  }, [full]);
+
+  function showAll() {
+    const placed = latest.current.zones.filter(z => z.lat !== null && z.lon !== null);
+    popup.current?.remove();
+    import("maplibre-gl").then(maplibre => {
+      const bounds = new maplibre.LngLatBounds();
+      for (const z of placed) for (const p of outline(z)) bounds.extend(p);
+      map.current?.fitBounds(bounds, { padding: 32, maxZoom: 15, duration: 500 });
+    });
+  }
+
   // Keep you in view during an outing, and move to a searched place.
   useEffect(() => { if (map.current && me) map.current.jumpTo({ center: [me.lon, me.lat] }); }, [me]);
   useEffect(() => { if (map.current && focus) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 15 }); }, [focus]);
 
   const unpinned = zones.filter(z => z.lat === null || z.lon === null);
-  return <div className="rw-realmap-wrap">
+  return <div className={full ? "rw-realmap-wrap rw-full" : "rw-realmap-wrap"}>
     {failed
       ? <p className="rw-realmap rw-map-failed" role="status">The map could not load on this device. The places are listed below.</p>
       : <div ref={box} className="rw-realmap" role="region" aria-label={label}/>}
+    {panel && !failed && <div className="rw-maptools">
+      <button type="button" onClick={showAll}>Show all</button>
+      <button type="button" aria-pressed={full} onClick={() => setFull(!full)}>{full ? "Close map" : "Full screen"}</button>
+    </div>}
+    {panel && full && <div className="rw-mappanel">
+      <div className="rw-selector" role="group" aria-label="Areas on the map">{zones.map(z => <button type="button" key={z.idx} aria-pressed={z.idx === selected} onClick={() => onSelect(z.idx)}><span><i style={{ background: z.colour }}/>{z.label}</span></button>)}</div>
+      {panel(() => setFull(false))}
+    </div>}
     {(failed ? zones : unpinned).length > 0 && <div className="rw-ownplaces" role="group" aria-label={failed ? "Places" : "Places without a map pin"}>
       {(failed ? zones : unpinned).map(z => <button type="button" key={z.idx} className="rw-ownpin" aria-pressed={z.idx === selected} aria-label={`${z.label}, ${z.status}`} onClick={() => onSelect(z.idx)}
         style={{ ["--club" as string]: z.colour }}><b>{z.initials}</b><span>{z.label}</span></button>)}
