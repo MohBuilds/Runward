@@ -14,6 +14,7 @@ import { Shell } from "./shell";
 import { RecorderLink } from "./recorder-link";
 import { SaveLeague } from "./save-league";
 import { Alerts } from "./alerts";
+import { Avatar } from "./avatar";
 import { canTrack, LiveOuting, savedOuting } from "./outing";
 import RealMap from "./real-map";
 import { PlaceEditor } from "./setup-form";
@@ -28,7 +29,7 @@ type Place = Board["places"][number];
 function rowsFor(data: Board, place: Place): Row[] {
   return place.ranking.map(r => {
     const seat = data.members.findIndex(m => m.id === r.member);
-    return { id: r.member, metres: r.metres, typed: r.typed, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
+    return { id: r.member, metres: r.metres, typed: r.typed, avatar: data.members[seat]?.avatar ?? null, name: r.member === data.me ? "You" : data.members[seat]?.nickname ?? "Former player", colour: colours[seat] };
   });
 }
 const holderName = (rows: Row[], holder: string | null) => holder ? rows.find(r => r.id === holder)!.name : null;
@@ -121,7 +122,9 @@ export default function LeagueBoard({ id }: { id: string }) {
   const pins = data.places.map(p => ({
     idx: p.idx, label: p.label, lat: p.lat, lon: p.lon, radius: p.radius, colour: colour(p.holder), status: statusOf(data, p),
     initials: p.holder ? nickname(p.holder).slice(0, 2).toUpperCase() : "?",
+    faces: p.ranking.filter(r => r.metres > 0).map(r => ({ src: data.members.find(m => m.id === r.member)?.avatar ?? null, initial: nickname(r.member).slice(0, 1).toUpperCase(), colour: colour(r.member), holder: r.member === p.holder })),
   }));
+  const points = (member: string) => data.table.find(r => r.member === member)?.points ?? 0;
   // The areas where GPS distance counts. A place without a pin takes typed distance only.
   const zones = data.places.map(p => p.lat !== null && p.lon !== null && p.radius ? { lat: p.lat, lon: p.lon, radius: p.radius, label: p.label } : null);
   const gps = canTrack() && zones.some(Boolean);
@@ -239,7 +242,10 @@ export default function LeagueBoard({ id }: { id: string }) {
           <p className="rw-note" id="log-rule">Enter just the distance you covered here on this outing. Typed distance is marked unverified for everyone.</p>
         </form>;
 
+  const left = hoursLeft === null ? null : hoursLeft > 48 ? { n: Math.ceil(hoursLeft / 24), unit: "days left" } : { n: Math.max(1, Math.round(hoursLeft)), unit: "hours left" };
+
   return <Shell tag={season ? `Season ${season.seq}` : undefined}>
+    <div className="rw-hero-week">
     <div className="rw-week">
       <p className="rw-league-name">{data.name}</p>
       {phase === "active" ? <><p>Week {season!.week} of 4 · Closes {deadline}</p>
@@ -254,6 +260,19 @@ export default function LeagueBoard({ id }: { id: string }) {
       <p>{phase === "waiting" ? "Log distance now. It counts in week 1, and the four weeks start when your first friend joins." : "Final board and points below."}</p></>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
+    <aside className="season-bib rw-week-bib" aria-hidden="true">
+      <div className="bib-top"><Mark size={24} dot="currentColor"/><strong>{phase === "waiting" ? "Not started" : phase === "finished" ? "Final" : `Week ${season!.week} of 4`}</strong></div>
+      <div className="bib-distance"><strong>{String(left ? left.n : phase === "waiting" ? 4 : data.places.length).padStart(2, "0")}</strong><span>{left ? left.unit : phase === "waiting" ? "weeks ahead" : "places played"}</span></div>
+    </aside>
+    </div>
+
+    <ul className="rw-players-board" aria-label="Players">{data.members.map((m, i) => <li key={m.id} data-me={m.id === me || undefined}>
+      <Avatar src={m.avatar} name={m.nickname} colour={colours[i]} size={52}/>
+      <strong>{m.nickname}{m.id === me ? " (you)" : ""}</strong>
+      <span>holds {data.places.filter(p => p.holder === m.id).length}{season ? ` · ${points(m.id)} ${points(m.id) === 1 ? "point" : "points"}` : ""}</span>
+      {m.id === me && !m.avatar && <Link href="/settings">Add your photo</Link>}
+    </li>)}</ul>
+    {season && <p className="rw-note">One point for each place you hold when a week closes.</p>}
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
     <SaveLeague league={id}/>
 
@@ -305,8 +324,6 @@ export default function LeagueBoard({ id }: { id: string }) {
       </div>
     </div>}
 
-    <ul className="rw-legend" aria-label="Players and places held">{data.members.map((m, i) => <li key={m.id}><i style={{ background: colours[i] }}/><span>{m.nickname}{m.id === me ? " (you)" : ""}</span><strong>holds {data.places.filter(p => p.holder === m.id).length}</strong></li>)}</ul>
-
     {phase !== "waiting" && invite}
 
     {data.entries.length > 0 && <section><h2>{phase === "waiting" ? "Your head start" : "Your outings this week"}</h2><ul>{data.entries.map(e => <li key={e.id}>
@@ -322,8 +339,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     </li>)}</ul></section>}
     <span id="outings-done" tabIndex={-1} className="rw-hidden">Outing list updated</span>
 
-    {season && <section><h2>{phase === "finished" ? "Final season table" : "Season points"}</h2>
-      <p className="rw-note">One point for each place you hold when a week closes.</p>
+    {phase === "finished" && <section><h2>Final season table</h2>
       <ol>{data.table.map(r => <li key={r.member}><span>{who(r.member)}</span><span>{r.points} {r.points === 1 ? "point" : "points"}</span></li>)}</ol>
     </section>}
 

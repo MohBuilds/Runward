@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { createAuthClient } from "@neon/auth/next";
 import { ApiError } from "./client";
 import { cityPlaces, suggestPlaces, landmarks, radii, type PlaceInput } from "./places";
+import { PhotoPicker } from "./avatar";
 import RealMap from "./real-map";
 
 const authClient = createAuthClient();
 
-export type Draft = { city: string; suggestedCity: string; options: typeof landmarks; name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
+export type Draft = { photo: string; city: string; suggestedCity: string; options: typeof landmarks; name: string; nickname: string; places: PlaceInput[]; custom: boolean[]; gpsOnly: boolean; consent: boolean };
 const fromLandmark = (l: (typeof landmarks)[number]): PlaceInput => ({ label: l.label, lat: l.lat, lon: l.lon, radius: l.radius });
-export const emptyDraft = (): Draft => ({ city: "", suggestedCity: "", options: landmarks, name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
+export const emptyDraft = (): Draft => ({ photo: "", city: "", suggestedCity: "", options: landmarks, name: "", nickname: "", places: landmarks.slice(0, 3).map(fromLandmark), custom: [false, false, false], gpsOnly: false, consent: false });
 
 type Field = "city" | "name" | "nickname" | "place0" | "place1" | "place2" | "consent" | "form";
 type Problem = { field: Field; message: string };
@@ -246,6 +247,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       <legend className={joining ? "rw-hidden" : undefined}>{joining ? "You" : "Name your group"}</legend>
       {!joining && <label>League name<input name="name" maxLength={48} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="Saturday Striders" {...invalid("name")}/>{message("name")}</label>}
       <label>Your nickname<input name="nickname" maxLength={24} value={draft.nickname} onChange={e => set({ nickname: e.target.value })} autoComplete="nickname" {...invalid("nickname")}/>{message("nickname")}</label>
+      <PhotoPicker value={draft.photo} name={draft.nickname} onPick={photo => set({ photo })}/>
       {!joining && <label>City<input name="city" maxLength={100} list="league-cities" placeholder="Choose or enter a city" value={draft.city} onChange={e => set({ city: e.target.value })} {...invalid("city")}/><datalist id="league-cities">{Object.keys(cityPlaces).map(city => <option key={city} value={city}/>)}</datalist>{message("city")}</label>}
     </fieldset>}
 

@@ -46,5 +46,10 @@ Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the 
 - **Takeover:** the dot drops into the mark. The only celebratory motion.
 - **Share picture** (`share-card.ts`): 1080×1080, mark, holder, place. The home page shows a static copy of it.
 
+- **Faces**: a round photo ringed in the player's colour, their initial when there is none. On the map the holder's face is the pin and the others chasing that place sit small beside it. A face marks a place someone holds or contests, never where they are.
+- **League page**: the week (with a week bib showing time left, desktop only), a card for each player, then the map and the place card. On phones it is one column, map first.
+- **Account menu**: the face at the top right opens Profile, Settings and Sign out. Guests see a Sign in pill.
+- **Settings**: one row per thing (photo, name, password, appearance, alerts, your data), label on the left, stacked on phones.
+
 ## Words
 "Holds" is for owning a place. A tie earns nothing, so always say "more than X km" to take one, never "X km". "Runs" stays in the name. Say "walk or run". Say "place", not "territory". Never show invented people: examples say "You" and "Your friend", and say they are examples.

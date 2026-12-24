@@ -5,7 +5,9 @@ import type { ErrorEvent, GeoJSONSource, Map as MapLibre, MapMouseEvent, Marker 
 import { useEffect, useRef, useState } from "react";
 
 /** A place drawn on the map: its pin, and its area as a circle in the holder's colour. */
-export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; colour: string; initials: string; status: string };
+export type MapZone = { idx: number; label: string; lat: number | null; lon: number | null; radius: number | null; colour: string; initials: string; status: string; faces?: Face[] };
+/** Who is at a place: the holder first, then the friends chasing them. */
+export type Face = { src: string | null; initial: string; colour: string; holder: boolean };
 type Point = [lat: number, lon: number];
 
 const lagos: [number, number] = [3.39, 6.47];
@@ -23,6 +25,16 @@ function circle(lat: number, lon: number, metres: number): [number, number][] {
   return ring;
 }
 const line = (points: Point[]) => ({ type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: points.map(([lat, lon]) => [lon, lat]) } });
+/** A round photo for a pin, falling back to the initial. Built with DOM calls, so names are never read as HTML. */
+function face(f: Face, into: HTMLElement) {
+  into.textContent = f.initial;
+  if (!f.src) return into;
+  const img = document.createElement("img");
+  img.alt = "";
+  img.addEventListener("load", () => into.replaceChildren(img));
+  img.src = f.src;
+  return into;
+}
 const resolve = (colour: string, el: Element) => colour.startsWith("var(") ? getComputedStyle(el).getPropertyValue(colour.slice(4, -1)).trim() || "#c3c8d0" : colour;
 
 /**
@@ -42,6 +54,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
   const [ready, setReady] = useState(0);
   const latest = useRef({ zones, selected, onSelect, me, route, trace, traceColour, onPick });
   const fitted = useRef("");
+  const drawnPins = useRef("");
   // The map's own listeners read the newest props through this. Declared first, so it runs before the drawing below.
   useEffect(() => { latest.current = { zones, selected, onSelect, me, route, trace, traceColour, onPick }; });
 
@@ -97,7 +110,10 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
       { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [me.lon, me.lat] } },
     ] } : empty);
 
-    import("maplibre-gl").then(maplibre => {
+    // Pins are rebuilt only when something on them changes, so photos do not flicker while you move.
+    const pinKey = JSON.stringify([selected, placed, ready]);
+    if (pinKey !== drawnPins.current) import("maplibre-gl").then(maplibre => {
+      drawnPins.current = pinKey;
       markers.current.forEach(mk => mk.remove());
       markers.current = placed.map(z => {
         const pin = document.createElement("button");
@@ -107,7 +123,18 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
         pin.setAttribute("aria-label", `${z.label}, ${z.status}`);
         pin.style.setProperty("--club", z.colour);
         pin.innerHTML = "<b></b><span></span>";
-        pin.querySelector("b")!.textContent = z.initials;
+        const lead = z.faces?.find(f => f.holder), chasing = z.faces?.filter(f => !f.holder) ?? [];
+        if (lead) face(lead, pin.querySelector("b")!);
+        else pin.querySelector("b")!.textContent = z.initials;
+        if (chasing.length) {
+          const stack = document.createElement("em");
+          for (const f of chasing) {
+            const small = face(f, document.createElement("i"));
+            small.style.setProperty("--ring", f.colour);
+            stack.append(small);
+          }
+          pin.append(stack);
+        }
         pin.querySelector("span")!.textContent = z.label;
         pin.addEventListener("click", e => { e.stopPropagation(); latest.current.onSelect(z.idx); });
         // MapLibre positions the marker element with a transform, so the pin sits inside a plain wrapper.

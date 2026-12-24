@@ -4,8 +4,10 @@ import { createAuthClient } from "@neon/auth/next";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { profile } from "@/server/league/service";
+import { useOwnPhoto } from "./account-chip";
+import { Avatar, PhotoPicker, uploadAvatar } from "./avatar";
 import { api, km } from "./client";
-import { flash } from "./toast";
+import { flash } from "./flash";
 
 const authClient = createAuthClient();
 type Profile = Awaited<ReturnType<typeof profile>>;
@@ -38,6 +40,7 @@ function useAuthCall() {
 
 function SignIn({ next }: { next: string | null }) {
   const [view, setView] = useState<View>("signin");
+  const [photo, setPhoto] = useState("");
   const [sent, setSent] = useState("");
   const { error, busy, run } = useAuthCall();
   const after = next ?? "/account";
@@ -72,9 +75,15 @@ function SignIn({ next }: { next: string | null }) {
       const data = new FormData(event.currentTarget);
       const email = String(data.get("email")), password = String(data.get("password"));
       flash("in");
-      run(() => creating ? authClient.signUp.email({ email, password, name: String(data.get("name")) }) : authClient.signIn.email({ email, password }), after).then(ok => { if (!ok) flash("clear"); });
+      run(async () => {
+        if (!creating) return authClient.signIn.email({ email, password });
+        const result = await authClient.signUp.email({ email, password, name: String(data.get("name")) });
+        if (!result.error && photo) await uploadAvatar(photo).catch(() => {});
+        return result;
+      }, after).then(ok => { if (!ok) flash("clear"); });
     }}>
       {creating && <label>Your name<input name="name" required maxLength={48} autoComplete="name"/></label>}
+      {creating && <PhotoPicker value={photo} name="?" onPick={setPhoto}/>}
       <label>Email<input name="email" type="email" required autoComplete="email"/></label>
       <label>Password<input name="password" type="password" required minLength={8} autoComplete={creating ? "new-password" : "current-password"}/></label>
       {error && <p role="alert" className="rw-problem">{error}</p>}
@@ -116,15 +125,16 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
   const [problem, setProblem] = useState("");
   const { error, busy, run } = useAuthCall();
   useEffect(() => { api<Profile>("/profile", "POST", {}).then(setData, e => setProblem((e as Error).message)); }, []);
+  const ownPhoto = useOwnPhoto();
   const first = (user.name || user.email).trim().split(/\s+/)[0];
 
   return <section className="rw-profile">
     <div className="rw-profile-head">
-      <span className="rw-avatar rw-avatar-lg" aria-hidden="true">{first.slice(0, 1).toUpperCase()}</span>
+      <Avatar src={ownPhoto} name={first} size={88}/>
       <div>
         <p className="season-label">Your profile</p>
         <h1>Hi, <em>{first}</em></h1>
-        <p className="rw-note">{user.name} · {user.email}</p>
+        <p className="rw-note">{user.name} · {user.email} · <Link href="/settings">Edit profile</Link></p>
       </div>
     </div>
     {problem && <p role="alert" className="rw-problem">{problem}</p>}

@@ -11,6 +11,7 @@ export default function Privacy() {
     <h2>What we store</h2>
     <ul>
       <li><strong>Your league:</strong> the league name, your nickname, the three places (names and map pins) and the distances you log.</li>
+      <li><strong>Your photo, if you add one:</strong> shrunk to a small square on your device first. You can remove it in Settings.</li>
       <li><strong>GPS outings:</strong> your browser or the recorder app sends the readings for an outing. The server measures the distance from them and keeps only the points inside your league’s places. Readings elsewhere are not saved.</li>
       <li><strong>Your account, if you sign in:</strong> your name and email address, and for Google sign-in the basic profile Google shares (name, email, picture). We do not get your Google password or read your Google data.</li>
       <li><strong>A cookie:</strong> one that keeps you in your leagues, and sign-in cookies if you use an account. Your light or dark choice and unfinished outings are kept in your browser.</li>
@@ -24,7 +25,7 @@ export default function Privacy() {
 
     <h2>Who sees what</h2>
     <ul>
-      <li>People in your league see your nickname, your distances and the place names.</li>
+      <li>People in your league see your nickname, your photo, your distances and the place names.</li>
       <li>Nobody in your league sees where you are or your routes. Your saved route inside a place is shown only to you.</li>
       <li>Anyone with your invite link can see the league name, nicknames, places and who holds them. Share it with friends only.</li>
     </ul>

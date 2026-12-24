@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeagueSummary } from "@/server/league/service";
 import { useAccount } from "./account-chip";
+import { uploadAvatar } from "./avatar";
 import { api, km, requestId, track } from "./client";
 import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
@@ -63,7 +64,9 @@ export default function Home() {
   async function submit() {
     await session();
     let result: { id: string; invite?: string | null };
-    const { name, nickname, places, gpsOnly, consent } = draft;
+    const { name, nickname, places, gpsOnly, consent, photo } = draft;
+    // A photo that fails to save must not stop anyone joining; it can be added later in Settings.
+    if (photo && consent) await uploadAvatar(photo).catch(() => {});
     if (invite) {
       result = await api("/join", "POST", { token: invite, nickname, consent });
       sessionStorage.removeItem(inviteKey);
