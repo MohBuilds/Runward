@@ -49,6 +49,8 @@ Web push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). `public/sw.j
 ## Identity
 A random token in an HTTP-only cookie (`wrh_session`) identifies one browser, so guests can play without an account. Signing in with Neon Auth (Google or email) links that browser to the account and moves its leagues there, so they appear on every device where you sign in. Invite links carry their token in the URL fragment, and only its hash is stored.
 
+Returning players see summaries of their leagues (`leagueSummaries`) on the home page; signed-in players get a profile (`POST /api/play/profile`: total, GPS and typed distance, outings, places held, the last eight weeks). Guests are told on the home page and the board that their leagues live in one browser, with a sign-in link that returns to the board (`/account?next=…`, only league paths are accepted). "Forgot password" uses Neon Auth's `requestPasswordReset`, and the emailed link lands on `/account?token=…`.
+
 ## Live updates
 The board asks `/api/play/leagues/[id]/live` for a sealed query on its league's `last_action_at`. Only members get one. When it changes, Neon Realtime tells the browser, which reloads the board.
 

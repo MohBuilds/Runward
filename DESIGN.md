@@ -31,6 +31,10 @@ Radius 10px for controls, 16px for cards. 1px lines, no drop shadows except the 
 
 ## Signature pieces
 - **Home** (`home.tsx`): the season cover (kicker, serif-turn headline, one Start button, the "Season pass · 04 weeks" bib) and the "How a season unfolds" timeline. Nothing moves.
+- **Header** (`account-chip.tsx`): guests see a filled "Sign in" pill; signed-in players see an orange initial and their first name, which opens their profile.
+- **Your leagues** (`home.tsx`): a returning player lands on "Your *leagues*", one card per league (monospace stage line, name, what you hold and your distance); the most recent card is the orange bib. Guests get a note that the leagues live in this browser only.
+- **Profile** (`account-form.tsx`): "Hi, *name*", a stats rule (total distance as the lead number, then GPS, typed, outings, places held), eight weekly bars in the text colour with this week in orange, and your league cards.
+- **Guest save prompt** (`save-league.tsx`): an orange-edged note on the board, "Saved in this browser only… Sign in to keep it".
 - **Setup** (`setup-form.tsx`): two steps with a monospace step counter. Step 1 is group name, nickname and city; step 2 is "Where will {league} play?" with suggested places for the city, GPS only, and the terms.
 - **Phone recorder** (`recorder/App.js`): the same look in React Native: monospace brand line, serif-turn title ("On your *walk.*"), and the outing as an orange bib with the timer as its big number.
 - **Real map** (`real-map.tsx`, MapLibre with OpenFreeMap tiles: positron in light, dark in dark): each place's area is a circle in its holder's colour, pins show the holder's initials, "?" when unheld. During a GPS outing it shows your own blue dot, its accuracy ring and your route; afterwards, your trace inside a place. Never anyone else's position or route.

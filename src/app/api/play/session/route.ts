@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { assertSameOrigin, clientKey, handle, identify, reply, sessionToken, setSession } from "@/server/league/http";
-import { createSession, findSession, myLeagues, rateLimit } from "@/server/league/service";
+import { createSession, findSession, leagueSummaries, rateLimit } from "@/server/league/service";
 import { pushPublicKey } from "@/server/push";
 
 /** Establish (or renew) this device's pseudonymous session and list its leagues. */
@@ -16,7 +16,7 @@ export function POST(request: NextRequest) {
       session = (await findSession(token, now))!;
     }
     const player = (await identify(request, now)) ?? session;
-    const response = reply({ leagues: await myLeagues(player), origin: process.env.APP_ORIGIN || null, push: pushPublicKey() });
+    const response = reply({ leagues: await leagueSummaries(player, now), origin: process.env.APP_ORIGIN || null, push: pushPublicKey() });
     setSession(response, token!);
     return response;
   });

@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, requestId, track } from "./client";
+import type { LeagueSummary } from "@/server/league/service";
+import { useAccount } from "./account-chip";
+import { api, km, requestId, track } from "./client";
 import { InviteView } from "./invite-view";
 import { Mark } from "./mark";
 import { emptyDraft, SetupForm } from "./setup-form";
 import { Shell } from "./shell";
 
 const inviteKey = "whorunshere.invite";
-type League = { id: string; name: string };
 
 /** The token arrives in the URL fragment, which browsers never send to a server. */
 function readInvite() {
@@ -24,18 +25,19 @@ function readInvite() {
 
 export default function Home() {
   const router = useRouter();
-  const [leagues, setLeagues] = useState<League[]>([]);
+  const [leagues, setLeagues] = useState<LeagueSummary[] | null>(null);
   // undefined until the address has been read, so an invite never flashes the newcomer page.
   const [invite, setInvite] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [draft, setDraft] = useState(emptyDraft);
+  const account = useAccount();
   const sent = useRef({ id: "", body: "" });
   const heading = useRef<HTMLHeadingElement>(null);
 
   const pending = useRef<Promise<void> | null>(null);
   // One session request at a time: two at once would give this browser two guest identities.
-  const session = useCallback(() => pending.current ??= api<{ leagues: League[]; origin: string | null }>("/session", "POST", {})
+  const session = useCallback(() => pending.current ??= api<{ leagues: LeagueSummary[]; origin: string | null }>("/session", "POST", {})
     .then(result => {
       sessionStorage.setItem("whorunshere.origin", result.origin || location.origin);
       setLeagues(result.leagues);
@@ -88,10 +90,8 @@ export default function Home() {
       {problem}
       <SetupForm joining={false} draft={draft} onChange={setDraft} onSubmit={submit}/>
     </section> : <>
-      {leagues.length > 0 && <nav className="rw-open" aria-label="Your leagues">
-        {leagues.map(l => <Link key={l.id} className="rw-button" href={`/play/leagues/${l.id}`}>Open {l.name}</Link>)}
-      </nav>}
       {problem}
+      {leagues === null && !error ? <p role="status" className="rw-note">Opening…</p> : leagues?.length ? <YourLeagues leagues={leagues} guest={account === null}/> : <>
       <div className="season-cover">
         <div className="season-intro">
           <p className="season-label">A walking &amp; running league for friends</p>
@@ -115,6 +115,27 @@ export default function Home() {
         </ol>
         <p className="rw-note">Your friends see your distances. Your route stays private.</p>
       </section>
+      </>}
     </>}
   </Shell>;
+}
+
+const stage = (l: LeagueSummary) => l.phase === "waiting" ? "Waiting for a friend" : l.phase === "finished" ? "Season over" : `Week ${l.week} of 4`;
+
+/** A returning player starts from their leagues, not the pitch. */
+function YourLeagues({ leagues, guest }: { leagues: LeagueSummary[]; guest: boolean }) {
+  return <section className="rw-yours" aria-labelledby="yours-title">
+    <p className="season-label">Welcome back</p>
+    <h1 id="yours-title">Your <em>leagues</em></h1>
+    <ul className="rw-league-cards">{leagues.map(l => <li key={l.id}>
+      <Link href={`/play/leagues/${l.id}`}>
+        <small>{stage(l)} · {l.players} {l.players === 1 ? "player" : "players"}</small>
+        <strong>{l.name}</strong>
+        <span>{l.phase === "waiting" ? "Invite a friend to start week 1" : `You hold ${l.holds} of ${l.places}`}{l.phase !== "finished" && ` · ${km(l.metres)} km ${l.phase === "waiting" ? "head start" : "this week"}`}</span>
+        <b aria-hidden="true">→</b>
+      </Link>
+    </li>)}</ul>
+    {guest && <p className="rw-guest-note"><strong>These leagues live in this browser only.</strong> <Link href="/account">Sign in</Link> to keep them on every phone and computer.</p>}
+    <button type="button" className="rw-secondary" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start another league</button>
+  </section>;
 }
