@@ -2,7 +2,7 @@
 import { Avatar } from "./avatar";
 import { km } from "./client";
 
-/** One player at a place. `typed` is how much of their distance was typed rather than tracked by GPS. */
+/** One player at a place. `typed` is how much of their distance is unverified: typed in, or GPS with no step count. */
 export type Row = { id: string; name: string; metres: number; colour: string; typed?: number; avatar?: string | null };
 export type CardState = "empty" | "trailing" | "tied" | "leading";
 
@@ -60,6 +60,6 @@ export const gapLine = (rows: Row[], me: string) => `${situation(rows, me)} ${ne
 export function Ranking({ rows, me }: { rows: Row[]; me: string }) {
   return <ol className="rw-ranking">{rows.map(r => <li key={r.id} data-me={r.id === me || undefined}>
     <span><Avatar src={r.avatar ?? null} name={r.name} colour={r.colour} size={32}/>{r.name}</span>
-    <span>{km(r.metres)} km{!!r.typed && <small className="rw-typed-share">{r.typed === r.metres ? "all typed" : `${km(r.typed)} typed`}</small>}</span>
+    <span>{km(r.metres)} km{!!r.typed && <small className="rw-typed-share">{r.typed === r.metres ? "all unverified" : `${km(r.typed)} unverified`}</small>}</span>
   </li>)}</ol>;
 }

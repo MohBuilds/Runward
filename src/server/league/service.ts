@@ -432,18 +432,21 @@ export async function addOuting(session: string, leagueId: string, body: Record<
     const earlier = (await db.query("select original from entries where member_id = $1 and left(submission_id, length($2)) = $2 limit 1", [me.id, `${submissionId}-`])).rows[0];
     if (earlier) {
       if (earlier.original !== original) throw fail(409, "conflict", "That outing was already saved with different details.");
-      return { replayed: true, saved: [] as { place: number; metres: number }[], takeovers: [] as { place: string; passed: string[] }[], alerts: [] as Alert[] };
+      return { replayed: true, walked: 0, saved: [] as { place: number; metres: number }[], takeovers: [] as { place: string; passed: string[] }[], alerts: [] as Alert[] };
     }
     const { season, week } = await openWeek(db, leagueId, body, now);
     const places = await placesOf(db, leagueId);
     const zones = places.map(zoneOf);
-    const { metres, traces } = zoneDistances(fixes, zones);
+    // Without a step count nobody can tell a run from a ride in traffic, so that distance is not verified.
+    const verified = fixes[0].length === 5;
+    if (!verified && await gpsOnlyLeague(db, leagueId)) throw fail(409, "no_steps", "This league needs step counting, so a ride cannot count as a walk. Allow motion or physical activity access, or update the recorder.");
+    const { metres, traces, total: walked } = zoneDistances(fixes, zones);
     // Under 10 m is drift, not an outing.
-    const credits = metres.map((m, place) => ({ place, metres: m, verified: true, track: traces[place], submissionId: `${submissionId}-${place}` }))
+    const credits = metres.map((m, place) => ({ place, metres: m, verified, track: traces[place], submissionId: `${submissionId}-${place}` }))
       .filter(c => c.metres >= 10 && c.metres <= 100_000);
-    if (!credits.length) return { replayed: false, saved: [], takeovers: [], alerts: [] };
+    if (!credits.length) return { replayed: false, walked, saved: [], takeovers: [], alerts: [] };
     const { takeovers, alerts } = await credit(db, leagueId, me, season, week, credits, original, now);
-    return { replayed: false, saved: credits.map(c => ({ place: c.place, metres: c.metres })), takeovers, alerts };
+    return { replayed: false, walked, saved: credits.map(c => ({ place: c.place, metres: c.metres })), takeovers, alerts };
   });
 }
 

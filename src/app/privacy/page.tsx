@@ -12,7 +12,7 @@ export default function Privacy() {
     <ul>
       <li><strong>Your league:</strong> the league name, your nickname, the three places (names and map pins) and the distances you log.</li>
       <li><strong>Your photo, if you add one:</strong> shrunk to a small square on your device first. You can remove it in Settings.</li>
-      <li><strong>GPS outings:</strong> your browser or the recorder app sends the readings for an outing. The server measures the distance from them and keeps only the points inside your league’s places. Readings elsewhere are not saved.</li>
+      <li><strong>GPS outings:</strong> your browser or the recorder app sends the readings for an outing. The server measures the distance from them and keeps only the points inside your league’s places. Readings elsewhere are not saved. Each reading carries a running step count, used once to leave out distance ridden in a vehicle and then discarded.</li>
       <li><strong>Your account, if you sign in:</strong> your name and email address, and for Google sign-in the basic profile Google shares (name, email, picture). We do not get your Google password or read your Google data.</li>
       <li><strong>A cookie:</strong> one that keeps you in your leagues, and sign-in cookies if you use an account. Your light or dark choice and unfinished outings are kept in your browser.</li>
       <li><strong>Alerts, if you turn them on:</strong> the address your browser gives us for sending them.</li>
@@ -22,6 +22,7 @@ export default function Privacy() {
 
     <h2>Location</h2>
     <p>We use your location only during an outing you start. The recorder app keeps reading it with the screen locked until you finish or discard the outing, and shows a system indicator or notification while it does. It does not read your location at any other time.</p>
+    <p>During the same outing, and only then, the web app reads your phone’s motion sensor and the recorder reads its step counter. This is how we tell walking from sitting in traffic.</p>
 
     <h2>Who sees what</h2>
     <ul>
