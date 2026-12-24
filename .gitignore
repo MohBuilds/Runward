@@ -58,3 +58,7 @@ artifacts/
 /recorder/android/
 /recorder/ios/
 /recorder/.expo/
+
+# Local credential files (OAuth client JSON and the like). Never commit or upload.
+/credentials/
+client_secret*.json
