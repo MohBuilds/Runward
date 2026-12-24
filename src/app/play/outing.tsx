@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { distanceTo, GPS, inside, metresBetween, zoneDistances, type Fix, type Zone } from "@/server/league/rules";
 import { api, km, requestId } from "./client";
+import { stepCounter } from "./steps";
 import RealMap, { type MapZone } from "./real-map";
 
-type Saved = { saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
-type Stored = { started: number; submissionId: string; fixes: Fix[] };
+type Saved = { replayed: boolean; walked: number; saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
+/** `motion` is set once this phone has sent a motion reading, so the step counts can be trusted. */
+type Stored = { started: number; submissionId: string; fixes: Fix[]; motion?: boolean };
 
 const storeKey = (league: string) => `whorunshere.outing.${league}`;
 /** An unfinished outing for this league, kept in this browser so a reload or a crash loses nothing. */
@@ -37,12 +39,28 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
   const [selected, setSelected] = useState(0);
   const [screenAwake, setScreenAwake] = useState(false);
 
+  // Count steps from the motion sensor, so ground covered in a vehicle does not count.
+  const steps = useRef(outing.fixes.at(-1)?.[4] ?? 0);
+  useEffect(() => {
+    const count = stepCounter();
+    const before = steps.current;
+    let heard = false;
+    function move(event: DeviceMotionEvent) {
+      const a = event.accelerationIncludingGravity;
+      if (a?.x == null || a.y == null || a.z == null) return;
+      steps.current = before + count(a.x, a.y, a.z, event.timeStamp);
+      if (!heard) { heard = true; setOuting(o => ({ ...o, motion: true })); }
+    }
+    window.addEventListener("devicemotion", move);
+    return () => window.removeEventListener("devicemotion", move);
+  }, []);
+
   // Keep every reading, thinned: a new one when you have moved 3 m or 15 seconds have passed.
   useEffect(() => {
     const watch = navigator.geolocation.watchPosition(pos => {
       setLast(pos); setProblem("");
       setOuting(o => {
-        const fix: Fix = [Math.round(pos.coords.latitude * 1e5), Math.round(pos.coords.longitude * 1e5), Math.max(0, Math.round((pos.timestamp - o.started) / 1000)), Math.round(pos.coords.accuracy)];
+        const fix: Fix = [Math.round(pos.coords.latitude * 1e5), Math.round(pos.coords.longitude * 1e5), Math.max(0, Math.round((pos.timestamp - o.started) / 1000)), Math.round(pos.coords.accuracy), steps.current];
         const prev = o.fixes.at(-1);
         if (prev && (fix[2] < prev[2] || (fix[2] - prev[2] < 15 && metresBetween(prev[0] / 1e5, prev[1] / 1e5, fix[0] / 1e5, fix[1] / 1e5) < 3))) return o;
         if (o.fixes.length >= GPS.maxFixes || fix[2] > GPS.maxSeconds) return o;
@@ -83,7 +101,9 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
       lock?.release().catch(() => {});
     };
   }, []);
-  const { metres } = useMemo(() => zoneDistances(outing.fixes, zones), [outing.fixes, zones]);
+  // A phone that never reported movement has no step counts to send.
+  const fixes = useMemo(() => outing.fixes.map(f => (outing.motion ? [f[0], f[1], f[2], f[3], f[4] ?? 0] : f.slice(0, 4)) as Fix), [outing.fixes, outing.motion]);
+  const { metres, ridden, total: walked } = useMemo(() => zoneDistances(fixes, zones), [fixes, zones]);
   const total = metres.reduce((a, b) => a + b, 0);
   const seconds = Math.max(0, Math.round((now - outing.started) / 1000));
   const here = last && zones.findIndex(z => z && inside(z, last.coords.latitude, last.coords.longitude));
@@ -96,7 +116,7 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
     if (outing.fixes.length < 2) { setProblem("Walk a little further with this screen open so GPS can measure your distance."); return; }
     setBusy(true); setProblem("");
     try {
-      const result = await api<Saved>(`/leagues/${league}/outings`, "POST", { submissionId: outing.submissionId, ...week, fixes: outing.fixes });
+      const result = await api<Saved>(`/leagues/${league}/outings`, "POST", { submissionId: outing.submissionId, ...week, fixes });
       localStorage.removeItem(storeKey(league));
       onSaved(result);
     } catch (e) { setProblem(`${(e as Error).message} Your outing is kept on this phone; try again.`); setBusy(false); }
@@ -111,12 +131,15 @@ export function LiveOuting({ league, zones, mapZones, week, colour, onSaved, onC
     <div className="rw-outing-stats">
       <p className="rw-league-name" id="outing-title">GPS outing · {clock(seconds)}</p>
       <p className="rw-outing-total" aria-live="polite"><strong>{km(total)}</strong> km inside your places</p>
+      <p><strong>{km(walked)} km</strong> walked in all, anywhere. Only distance inside your places scores.</p>
       <p className={accuracy !== null && accuracy > GPS.maxAccuracy ? "rw-target" : "rw-note"}>
         {accuracy === null ? "Waiting for GPS…" : accuracy > GPS.maxAccuracy ? `Weak GPS signal (±${accuracy} m). Readings count again once it is under ±${GPS.maxAccuracy} m.` : `GPS ±${accuracy} m`}
       </p>
       <p>{here !== null && here >= 0 ? <>You’re inside <strong>{zones[here]!.label}</strong>. Every metre here counts.</>
         : nearest ? <>Distance counts only inside your places. <strong>{zones[nearest.i]!.label}</strong> is {km(Math.max(0, Math.round(nearest.d)))} km away.</> : null}</p>
       <ul className="rw-outing-places">{zones.map((z, i) => z && <li key={i}><span>{z.label}</span><span>{km(metres[i])} km</span></li>)}</ul>
+      {!outing.motion && seconds > 10 && <p className="rw-target">This phone is not sharing motion, so this outing will be saved as unverified. Allow motion access to have it count as GPS.</p>}
+      {ridden >= 100 && <p className="rw-note">{km(ridden)} km had no steps with it, so it does not count. Rides in traffic are left out.</p>}
       {gap && <p className="rw-note">You left this screen for a while. Distance from when GPS was off is counted as a straight line, or not at all.</p>}
       {problem && <p role="alert" className="rw-problem">{problem}</p>}
       <div className="rw-actions">

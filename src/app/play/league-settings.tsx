@@ -118,7 +118,7 @@ export default function LeagueSettings({ id }: { id: string }) {
                 <button type="button" className="rw-secondary" onClick={() => setEditing(true)}>Change places</button>
               </div> : <p className="rw-note">Fixed once the season has started.</p>}
             </>}
-          <p className="rw-note">{data.gpsOnly ? "GPS only: typed distance does not count." : "GPS counts, and typed distance counts marked as typed."}</p>
+          <p className="rw-note">{data.gpsOnly ? "GPS only: every distance needs GPS and step counting." : "GPS with step counting is verified. Typed distance, and GPS without steps, counts as unverified."}</p>
         </div>
       </div>
 

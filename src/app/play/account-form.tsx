@@ -143,7 +143,7 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
       <dl className="rw-stats">
         <div className="rw-stat-lead"><dt>Total distance</dt><dd>{km(data.metres)}<small>km</small></dd></div>
         <div><dt>By GPS</dt><dd>{km(data.gps)}<small>km</small></dd></div>
-        <div><dt>Typed</dt><dd>{km(data.typed)}<small>km</small></dd></div>
+        <div><dt>Unverified</dt><dd>{km(data.typed)}<small>km</small></dd></div>
         <div><dt>Outings</dt><dd>{data.outings}</dd></div>
         <div><dt>Places you hold</dt><dd>{data.holds}</dd></div>
       </dl>

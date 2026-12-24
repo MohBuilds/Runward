@@ -52,8 +52,11 @@ export function parseMetres(km: unknown) {
 
 /* GPS outings. Pure, so the live outing screen shows exactly what the server will count. */
 
-/** One GPS reading: latitude and longitude ×100 000 (whole numbers), seconds since the outing began, accuracy in metres. */
-export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number];
+/**
+ * One GPS reading: latitude and longitude ×100 000 (whole numbers), seconds since the outing began, accuracy in metres
+ * and, from a phone that can count them, steps taken since the outing began.
+ */
+export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number, steps?: number];
 /** Where distance counts: a circle around a pin, or a drawn shape (then the pin only labels it). */
 export type Zone = { lat: number; lon: number; radius: number; polygon?: [lat: number, lon: number][] };
 
@@ -66,6 +69,10 @@ export const GPS = {
   minStep: 10,
   /** Readings are averaged with their neighbours within this many seconds either side. */
   smoothSeconds: 10,
+  /** Ground covered with fewer than one step per this many metres was ridden, not walked or run. */
+  maxStride: 2.5,
+  /** Steps and distance are compared over this many seconds either side: step counters report late and in bursts. */
+  stepWindow: 30,
   maxFixes: 8000,
   maxSeconds: 6 * 3600,
 };
@@ -136,6 +143,7 @@ function clean(fixes: Fix[]): Reading[] {
 export function zoneDistances(fixes: Fix[], zones: (Zone | null)[]) {
   const metres = zones.map(() => 0);
   const traces: [number, number][][] = zones.map(() => []);
+  const moves: Move[] = [];
   let anchor: { lat: number; lon: number; t: number } | null = null;
   for (const { lat, lon, t, acc } of clean(fixes)) {
     if (!anchor) { anchor = { lat, lon, t }; continue; }
@@ -148,17 +156,46 @@ export function zoneDistances(fixes: Fix[], zones: (Zone | null)[]) {
       anchor = { lat, lon, t };
       continue;
     }
+    moves.push({ from: anchor, to: { lat, lon, t }, metres: step });
+    anchor = { lat, lon, t };
+  }
+  const walked = withSteps(fixes, moves);
+  for (const { from, to, metres: step } of walked) {
     zones.forEach((zone, i) => {
-      if (!zone || !inside(zone, anchor!.lat, anchor!.lon) || !inside(zone, lat, lon)) return;
+      if (!zone || !inside(zone, from.lat, from.lon) || !inside(zone, to.lat, to.lon)) return;
       metres[i] += step;
       const trace = traces[i];
       const last = trace.at(-1);
-      if (!last || last[0] !== anchor!.lat || last[1] !== anchor!.lon) trace.push([round5(anchor!.lat), round5(anchor!.lon)]);
-      trace.push([round5(lat), round5(lon)]);
+      if (!last || last[0] !== round5(from.lat) || last[1] !== round5(from.lon)) trace.push([round5(from.lat), round5(from.lon)]);
+      trace.push([round5(to.lat), round5(to.lon)]);
     });
-    anchor = { lat, lon, t };
   }
-  return { metres: metres.map(Math.round), traces };
+  const sum = (list: Move[]) => list.reduce((a, m) => a + m.metres, 0);
+  /** `total` is everything on foot, inside places or not; `ridden` is movement left out because no steps went with it. */
+  return { metres: metres.map(Math.round), traces, total: Math.round(sum(walked)), ridden: Math.round(sum(moves) - sum(walked)) };
+}
+
+type Move = { from: { lat: number; lon: number; t: number }; to: { lat: number; lon: number; t: number }; metres: number };
+
+/** Keeps only the movement that steps account for. Readings without a step count are all kept. */
+function withSteps(fixes: Fix[], moves: Move[]) {
+  if (fixes[0]?.[4] === undefined) return moves;
+  const stepsAt = (t: number) => {
+    let low = 0, high = fixes.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (fixes[mid][2] <= t) low = mid; else high = mid - 1;
+    }
+    return fixes[low][4]!;
+  };
+  // Moves are in time order, so the window slides: `first` to `end` are the ones near the move being judged.
+  let first = 0, end = 0, near = 0;
+  return moves.filter(move => {
+    while (end < moves.length && moves[end].from.t < move.to.t + GPS.stepWindow) near += moves[end++].metres;
+    while (moves[first].to.t <= move.from.t - GPS.stepWindow) near -= moves[first++].metres;
+    const steps = stepsAt(moves[end - 1].to.t) - stepsAt(moves[first].from.t);
+    return steps * GPS.maxStride >= near;
+  });
 }
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
 
@@ -166,10 +203,12 @@ const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
 export function parseFixes(value: unknown): Fix[] | null {
   if (!Array.isArray(value) || value.length < 2 || value.length > GPS.maxFixes) return null;
   let last = -1;
+  // Either every reading has a step count or none does.
+  const size = Array.isArray(value[0]) && value[0].length === 5 ? 5 : 4;
   for (const f of value) {
-    if (!Array.isArray(f) || f.length !== 4 || !f.every(n => Number.isInteger(n))) return null;
-    const [lat, lon, t, acc] = f as number[];
-    if (Math.abs(lat) > 9_000_000 || Math.abs(lon) > 18_000_000 || t < last || t > GPS.maxSeconds || acc < 0) return null;
+    if (!Array.isArray(f) || f.length !== size || !f.every(n => Number.isInteger(n))) return null;
+    const [lat, lon, t, acc, steps = 0] = f as number[];
+    if (steps < 0 || Math.abs(lat) > 9_000_000 || Math.abs(lon) > 18_000_000 || t < last || t > GPS.maxSeconds || acc < 0) return null;
     last = t;
   }
   return value as Fix[];

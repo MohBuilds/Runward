@@ -22,7 +22,7 @@ import RealMap from "./real-map";
 import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
 
 type Win = { place: string; passed: string[]; line?: string };
-type OutingResult = { saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
+type OutingResult = { replayed: boolean; walked: number; saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
 const unheld = "var(--unheld)";
 type Entry = Board["entries"][number];
 type Place = Board["places"][number];
@@ -194,12 +194,16 @@ export default function LeagueBoard({ id }: { id: string }) {
     const names = (board ?? data!).places;
     setNotice(result.saved.length
       ? `GPS outing saved: ${result.saved.map(s => `${km(s.metres)} km at ${names[s.place].label}`).join(", ")}.`
-      : "Outing saved, but none of it was inside your places, so nothing counted this time.");
+      : result.replayed ? "That outing was already saved."
+      : `You walked ${km(result.walked)} km. None of it was inside your places, so nothing was added to the league.`);
     if (result.takeovers[0]) celebrate(result.takeovers[0].place, result.takeovers[0].passed);
     else setFocusOn({ target: "start-gps" });
   }
 
-  function startOuting() { track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); }
+  function startOuting() {
+    // iPhone only shares motion, which the step count needs, if asked from a tap.
+    (window.DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission?.().catch(() => {});
+    track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); }
 
   // One tap to remind the group, with the standings in the message.
   const nudgeText = () => {
@@ -327,7 +331,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     </section>
 
     {data.entries.length > 0 && <section><h2>{phase === "waiting" ? "Your head start" : "Your outings this week"}</h2><ul>{data.entries.map(e => <li key={e.id}>
-      <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label} <small className={e.verified ? "rw-badge rw-verified" : "rw-badge"}>{e.verified ? "GPS" : "Typed"}</small></span>
+      <span>Outing {outing(e)}: {km(e.metres)} km at {data.places[e.place].label} <small className={e.verified ? "rw-badge rw-verified" : "rw-badge"}>{e.verified ? "GPS" : "Unverified"}</small></span>
       <span className="rw-actions">
         {e.verified
           ? e.track && e.track.length > 1 && <button type="button" className="rw-link" aria-label={`Show the route of outing ${outing(e)}`} onClick={() => { setTrace(e); setPlace(e.place); }}>Show route</button>

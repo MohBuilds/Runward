@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking, PermissionsAndroid, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Location from "expo-location";
 import * as SecureStore from "expo-secure-store";
-import { clearOuting, database, startTracking, task } from "./tracking";
+import { clearOuting, database, sinceStart, startTracking, task } from "./tracking";
+import StepCounter from "./modules/step-counter";
 
 const key = "league-recorder-pair";
 // The league website. Set EXPO_PUBLIC_LEAGUE_ORIGIN at build time to point a test build elsewhere.
@@ -30,6 +31,13 @@ async function allowLocation() {
     throw Error("Choose Always in Settings so recording can continue when the phone locks.");
   if (Platform.OS === "android" && Platform.Version >= 33)
     await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+}
+
+/** True when this phone can count steps and may: that is what tells a walk from a ride in traffic. */
+async function startSteps() {
+  if (!StepCounter) return false;
+  if (Platform.Version >= 29 && await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION) !== PermissionsAndroid.RESULTS.GRANTED) return false;
+  return StepCounter.start();
 }
 
 function Button({ title, onPress, disabled }) {
@@ -101,7 +109,9 @@ export default function App() {
     await allowLocation();
     const info = await request(pair.origin, { action: "start" }, pair.token);
     const db = await database();
-    await db.runAsync("INSERT INTO outing VALUES(1,'recording',?,lower(hex(randomblob(16))),?,?,?)", Date.now(), info.season, info.week, info.name);
+    const stepcheck = await startSteps();
+    await db.runAsync("INSERT INTO outing (id, state, started, submission, season, week, name, stepcheck) VALUES(1,'recording',?,lower(hex(randomblob(16))),?,?,?,?)", Date.now(), info.season, info.week, info.name, stepcheck ? 1 : 0);
+    if (!stepcheck) setMessage("No step counting, so this walk will be saved as unverified. Allow physical activity access to have it count as GPS.");
     try { await startTracking(); }
     catch (error) { await clearOuting(db); throw error; }
   }
@@ -114,10 +124,11 @@ export default function App() {
     await db.runAsync("UPDATE outing SET state='pending'");
     const rows = await db.getAllAsync("SELECT * FROM fixes ORDER BY stamp");
     if (rows.length < 2) throw Error("Too few GPS readings to score this walk. Discard it to start another.");
-    const fixes = rows.map(r => [r.lat, r.lon, Math.round((r.stamp - outing.started) / 1000), r.accuracy]);
+    const steps = sinceStart(rows);
+    const fixes = rows.map((r, i) => [r.lat, r.lon, Math.round((r.stamp - outing.started) / 1000), r.accuracy, ...(outing.stepcheck ? [steps[i]] : [])]);
     const result = await request(pair.origin, { action: "finish", submissionId: outing.submission, season: outing.season, week: outing.week, fixes }, pair.token);
     await clearOuting(db);
-    setMessage(result.replayed ? "Already saved to your board." : result.saved.length ? "Saved to the league board." : "Finished. No qualifying distance inside your league places.");
+    setMessage(result.replayed ? "Already saved to your board." : result.saved.length ? "Saved to the league board." : `Finished. You walked ${((result.walked || 0) / 1000).toFixed(2)} km, none of it inside your league places.`);
   }
   function discard() {
     Alert.alert("Discard this outing?", "Its GPS readings will be removed from this phone.", [
