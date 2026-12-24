@@ -397,7 +397,8 @@ export async function addOuting(session: string, leagueId: string, body: Record<
   const submissionId = key(body.submissionId);
   const fixes = parseFixes(body.fixes);
   if (!fixes) throw fail(400, "invalid", "That GPS recording could not be read.");
-  const original = JSON.stringify([body.season, body.week, fixes.length, fixes.at(-1)]);
+  // A fingerprint only: the last reading may be outside every place, so it is never stored as it is.
+  const original = digest(JSON.stringify([body.season, body.week, fixes.length, fixes.at(-1)]));
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);
@@ -486,6 +487,51 @@ export async function eraseMe(session: string, leagueId: string, now: Date) {
 export async function myLeagues(session: string) {
   return transaction(async db => (await db.query(
     "select l.id, l.name from members m join leagues l on l.id = m.league_id where m.session_id = $1 order by l.last_action_at desc", [session])).rows as { id: string; name: string }[]);
+}
+
+/**
+ * A returning player's leagues at a glance: where the season is, how many places they hold
+ * and how far they have gone this week. The ten most recently active.
+ */
+export async function leagueSummaries(session: string, now: Date) {
+  const leagues = (await myLeagues(session)).slice(0, 10);
+  return Promise.all(leagues.map(async l => {
+    const b = await board(session, l.id, now);
+    return {
+      id: b.id, name: b.name, phase: b.phase, week: b.season?.week ?? null, players: b.members.length,
+      holds: b.places.filter(p => p.holder === b.me).length, places: b.places.length,
+      metres: b.entries.reduce((sum, e) => sum + e.metres, 0),
+    };
+  }));
+}
+export type LeagueSummary = Awaited<ReturnType<typeof leagueSummaries>>[number];
+
+/** Your own numbers across every league: distance (GPS and typed), outings, places held, and the last eight weeks. */
+export async function profile(session: string, now: Date) {
+  const leagues = await leagueSummaries(session, now);
+  const since = new Date(now.getTime() - 8 * 7 * DAY);
+  return transaction(async db => {
+    const totals = (await db.query(
+      `select coalesce(sum(e.metres), 0)::int as metres,
+              coalesce(sum(e.metres) filter (where e.verified), 0)::int as gps,
+              -- One GPS outing saves one entry per place it crossed (submission "<outing>-<place>"): count it once.
+              count(distinct case when e.verified then e.member_id::text || regexp_replace(e.submission_id, '-[0-2]$', '') else e.id::text end)::int as outings
+         from entries e join members m on m.id = e.member_id
+        where m.session_id = $1 and e.deleted_at is null`, [session])).rows[0];
+    // Weeks start on Monday, counted back from this week, so empty weeks show as zero.
+    const weekly = (await db.query(
+      `select to_char(w.week, 'YYYY-MM-DD') as week, coalesce(sum(e.metres), 0)::int as metres
+         from generate_series(date_trunc('week', $2::timestamptz) - interval '7 weeks', date_trunc('week', $2::timestamptz), interval '1 week') as w(week)
+         left join (entries e join members m on m.id = e.member_id and m.session_id = $1)
+           on e.deleted_at is null and e.created_at >= $3 and date_trunc('week', e.created_at) = w.week
+        group by w.week order by w.week`, [session, now, since])).rows as { week: string; metres: number }[];
+    return {
+      metres: totals.metres as number, gps: totals.gps as number, typed: (totals.metres - totals.gps) as number,
+      outings: totals.outings as number,
+      holds: leagues.reduce((sum, l) => sum + l.holds, 0),
+      weekly, leagues,
+    };
+  }, true);
 }
 
 export async function board(session: string, leagueId: string, now: Date) {

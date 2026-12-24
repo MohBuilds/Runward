@@ -275,7 +275,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
         <li>{auth.data?.user ? "Sign in with this account on another device to reopen your leagues." : auth.isPending || auth.error ? "Guest places are saved in this browser. Account places follow your sign-in across devices." : "You’re playing as a guest. Sign in on this browser before clearing its data to keep your place."}</li>
         <li>A league nobody uses for 90 days is deleted.</li>
       </ul>
-      <label className="rw-check"><input type="checkbox" name="consent" checked={draft.consent} onChange={e => set({ consent: e.target.checked })} {...invalid("consent")}/><span>I understand and agree</span></label>
+      <label className="rw-check"><input type="checkbox" name="consent" checked={draft.consent} onChange={e => set({ consent: e.target.checked })} {...invalid("consent")}/><span>I understand and agree to the <a href="/terms" target="_blank">terms</a> and <a href="/privacy" target="_blank">privacy policy</a></span></label>
       {message("consent")}
     </div>}
 

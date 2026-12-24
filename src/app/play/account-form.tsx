@@ -2,47 +2,77 @@
 
 import { createAuthClient } from "@neon/auth/next";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { profile } from "@/server/league/service";
+import { api, km } from "./client";
+import { flash } from "./toast";
 
 const authClient = createAuthClient();
+type Profile = Awaited<ReturnType<typeof profile>>;
+type View = "signin" | "create" | "forgot";
 
-export function AccountForm({ user }: { user: { name: string; email: string } | null }) {
-  const [creating, setCreating] = useState(false);
+export function AccountForm({ user, next, resetToken }: {
+  user: { name: string; email: string } | null; next: string | null; resetToken: string | null;
+}) {
+  if (user) return <ProfileView user={user}/>;
+  if (resetToken) return <NewPassword token={resetToken}/>;
+  return <SignIn next={next}/>;
+}
+
+/** Runs one auth call; on success a full page load drops everything from the previous player. */
+function useAuthCall() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  async function run(work: () => Promise<{ error?: { message?: string } | null }>, then: string) {
+  async function run(work: () => Promise<{ error?: { message?: string } | null }>, then: string | null) {
     setBusy(true); setError("");
     try {
       const { error } = await work();
-      // A full load drops everything from the previous player.
-      if (!error) { if (then) location.assign(then); return; }
+      if (!error) { if (then) location.assign(then); else setBusy(false); return true; }
       setError(error.message || "That did not work. Check your details.");
     } catch (e) { setError((e as Error).message || "Sign-in is unavailable right now. Try again."); }
     setBusy(false);
+    return false;
   }
+  return { error, busy, run };
+}
 
-  if (user) return <section className="rw-form">
-    <h1>You are signed in</h1>
-    <p>{user.name} · {user.email}</p>
-    <p className="rw-note">Your leagues follow this account to any phone or computer.</p>
-    {error && <p role="alert" className="rw-problem">{error}</p>}
-    <div className="rw-actions">
-      <Link className="rw-button" href="/">Go to my leagues</Link>
-      <button type="button" className="rw-secondary" disabled={busy} onClick={() => run(() => authClient.signOut(), "/account")}>Sign out</button>
-    </div>
+function SignIn({ next }: { next: string | null }) {
+  const [view, setView] = useState<View>("signin");
+  const [sent, setSent] = useState("");
+  const { error, busy, run } = useAuthCall();
+  const after = next ?? "/account";
+  const back = `/account${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+
+  if (view === "forgot") return <section className="rw-form">
+    <p className="season-label">Account</p>
+    <h1>Reset your <em>password</em></h1>
+    {sent ? <p role="status">If {sent} has an account, a reset link is on its way. Open it on this device.</p> : <>
+      <p>Enter the email you signed up with. We’ll send a link to choose a new password.</p>
+      <form onSubmit={async event => {
+        event.preventDefault();
+        const email = String(new FormData(event.currentTarget).get("email"));
+        if (await run(() => authClient.requestPasswordReset({ email, redirectTo: `${location.origin}/account` }), null)) setSent(email);
+      }}>
+        <label>Email<input name="email" type="email" required autoComplete="email"/></label>
+        {error && <p role="alert" className="rw-problem">{error}</p>}
+        <button disabled={busy}>{busy ? "Sending…" : "Send reset link"}</button>
+      </form></>}
+    <button type="button" className="rw-link" onClick={() => { setView("signin"); setSent(""); }}>Back to sign in</button>
   </section>;
 
+  const creating = view === "create";
   return <section className="rw-form">
-    <h1>{creating ? "Create your account" : "Sign in"}</h1>
-    <p>Keep your places when you change phone. Playing without an account still works.</p>
-    <button type="button" className="rw-secondary rw-wide" disabled={busy} onClick={() => run(() => authClient.signIn.social({ provider: "google", callbackURL: `${location.origin}/account` }), "")}>Continue with Google</button>
+    <p className="season-label">{next ? "Keep your league" : "Account"}</p>
+    <h1>{creating ? <>Create your <em>account</em></> : <>Sign <em>in</em></>}</h1>
+    <p>{next ? "Sign in on this browser and the league comes with you, to any phone or computer." : "Your leagues and distances follow your account to any phone or computer. Playing as a guest still works, but only in one browser."}</p>
+    <button type="button" className="rw-secondary rw-wide" disabled={busy} onClick={async () => { flash("in"); if (!await run(() => authClient.signIn.social({ provider: "google", callbackURL: `${location.origin}${back}` }), null)) flash("clear"); }}>Continue with Google</button>
     <p className="rw-or">or use email</p>
     <form onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const email = String(data.get("email")), password = String(data.get("password"));
-      run(() => creating ? authClient.signUp.email({ email, password, name: String(data.get("name")) }) : authClient.signIn.email({ email, password }), "/");
+      flash("in");
+      run(() => creating ? authClient.signUp.email({ email, password, name: String(data.get("name")) }) : authClient.signIn.email({ email, password }), after).then(ok => { if (!ok) flash("clear"); });
     }}>
       {creating && <label>Your name<input name="name" required maxLength={48} autoComplete="name"/></label>}
       <label>Email<input name="email" type="email" required autoComplete="email"/></label>
@@ -50,6 +80,100 @@ export function AccountForm({ user }: { user: { name: string; email: string } | 
       {error && <p role="alert" className="rw-problem">{error}</p>}
       <button disabled={busy}>{busy ? "One moment…" : creating ? "Create account" : "Sign in"}</button>
     </form>
-    <button type="button" className="rw-link" onClick={() => { setCreating(!creating); setError(""); }}>{creating ? "I already have an account" : "New here? Create an account"}</button>
+    <div className="rw-actions">
+      <button type="button" className="rw-link" onClick={() => setView(creating ? "signin" : "create")}>{creating ? "I already have an account" : "New here? Create an account"}</button>
+      {!creating && <button type="button" className="rw-link" onClick={() => setView("forgot")}>Forgot password?</button>}
+    </div>
+    <p className="rw-note">By continuing you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy policy</Link>.</p>
   </section>;
+}
+
+function NewPassword({ token }: { token: string }) {
+  const { error, busy, run } = useAuthCall();
+  const [done, setDone] = useState(false);
+  return <section className="rw-form">
+    <p className="season-label">Account</p>
+    <h1>Choose a new <em>password</em></h1>
+    {done ? <><p role="status">Password changed. Sign in with it now.</p><Link className="rw-button" href="/account">Sign in</Link></> :
+      <form onSubmit={async event => {
+        event.preventDefault();
+        const newPassword = String(new FormData(event.currentTarget).get("password"));
+        if (await run(() => authClient.resetPassword({ newPassword, token }), null)) setDone(true);
+      }}>
+        <label>New password<input name="password" type="password" required minLength={8} autoComplete="new-password"/></label>
+        {error && <p role="alert" className="rw-problem">{error.toLowerCase().includes("token") ? "This reset link has expired. Ask for a new one." : error}</p>}
+        <button disabled={busy}>{busy ? "Saving…" : "Save new password"}</button>
+      </form>}
+  </section>;
+}
+
+const stage = (l: Profile["leagues"][number]) => l.phase === "waiting" ? "Waiting for a friend" : l.phase === "finished" ? "Season over" : `Week ${l.week} of 4`;
+const weekLabel = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { day: "numeric", month: "short" });
+
+/** Signed in: who you are, your numbers, your leagues. */
+function ProfileView({ user }: { user: { name: string; email: string } }) {
+  const [data, setData] = useState<Profile | null>(null);
+  const [problem, setProblem] = useState("");
+  const { error, busy, run } = useAuthCall();
+  useEffect(() => { api<Profile>("/profile", "POST", {}).then(setData, e => setProblem((e as Error).message)); }, []);
+  const first = (user.name || user.email).trim().split(/\s+/)[0];
+
+  return <section className="rw-profile">
+    <div className="rw-profile-head">
+      <span className="rw-avatar rw-avatar-lg" aria-hidden="true">{first.slice(0, 1).toUpperCase()}</span>
+      <div>
+        <p className="season-label">Your profile</p>
+        <h1>Hi, <em>{first}</em></h1>
+        <p className="rw-note">{user.name} · {user.email}</p>
+      </div>
+    </div>
+    {problem && <p role="alert" className="rw-problem">{problem}</p>}
+    {!data && !problem && <p role="status" className="rw-note">Loading your numbers…</p>}
+    {data && <>
+      <dl className="rw-stats">
+        <div className="rw-stat-lead"><dt>Total distance</dt><dd>{km(data.metres)}<small>km</small></dd></div>
+        <div><dt>By GPS</dt><dd>{km(data.gps)}<small>km</small></dd></div>
+        <div><dt>Typed</dt><dd>{km(data.typed)}<small>km</small></dd></div>
+        <div><dt>Outings</dt><dd>{data.outings}</dd></div>
+        <div><dt>Places you hold</dt><dd>{data.holds}</dd></div>
+      </dl>
+      <WeeklyChart weeks={data.weekly}/>
+      <h2>Your leagues</h2>
+      {data.leagues.length ? <ul className="rw-league-cards">{data.leagues.map(l => <li key={l.id}>
+        <Link href={`/play/leagues/${l.id}`}>
+          <small>{stage(l)} · {l.players} {l.players === 1 ? "player" : "players"}</small>
+          <strong>{l.name}</strong>
+          <span>{l.phase === "waiting" ? "Invite a friend to start week 1" : `You hold ${l.holds} of ${l.places}`}</span>
+          <b aria-hidden="true">→</b>
+        </Link>
+      </li>)}</ul> : <p className="rw-note">No leagues yet. <Link href="/#start">Start one</Link>.</p>}
+      <p className="rw-note">Played as a guest in another browser? Open the site there and sign in, and those leagues join this account.</p>
+    </>}
+    {error && <p role="alert" className="rw-problem">{error}</p>}
+    <button type="button" className="rw-secondary" disabled={busy} onClick={() => { flash("out"); run(() => authClient.signOut(), "/account").then(ok => { if (!ok) flash("clear"); }); }}>Sign out</button>
+  </section>;
+}
+
+/** Distance per week for the last eight weeks: one series, so one colour and no legend. */
+function WeeklyChart({ weeks }: { weeks: Profile["weekly"] }) {
+  const top = Math.max(...weeks.map(w => w.metres), 1);
+  const best = weeks.reduce((a, b) => b.metres > a.metres ? b : a, weeks[0]);
+  return <figure className="rw-weekly">
+    <figcaption>
+      <span className="season-label">Last eight weeks</span>
+      <span className="rw-note">{best && best.metres > 0 ? `Best week: ${km(best.metres)} km, from ${weekLabel(best.week)}` : "Your first outing starts this chart."}</span>
+    </figcaption>
+    <div className="rw-bars" aria-hidden="true">
+      {weeks.map((w, i) => <div key={w.week} className="rw-bar" data-now={i === weeks.length - 1 || undefined} title={`Week from ${weekLabel(w.week)}: ${km(w.metres)} km`}>
+        <span className="rw-bar-value">{km(w.metres)}</span>
+        <i style={{ height: `${Math.max(w.metres / top * 100, w.metres ? 3 : 0)}%` }}/>
+        <small>{i === weeks.length - 1 ? "This week" : weekLabel(w.week)}</small>
+      </div>)}
+    </div>
+    <table className="rw-hidden">
+      <caption>Distance per week</caption>
+      <thead><tr><th scope="col">Week from</th><th scope="col">Kilometres</th></tr></thead>
+      <tbody>{weeks.map(w => <tr key={w.week}><td>{weekLabel(w.week)}</td><td>{km(w.metres)}</td></tr>)}</tbody>
+    </table>
+  </figure>;
 }

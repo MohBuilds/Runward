@@ -39,6 +39,9 @@ Releasing a new Android version:
 
 Release builds are signed with the app's own key (`recorder/plugins/release-signing.js`), kept outside the repo and named in `~/.gradle/gradle.properties` (`WRH_UPLOAD_*`). Back up the key file and its password: Android only installs updates signed with the same key.
 
+## Site settings
+On Vercel: `CONTACT_EMAIL` is the address shown on `/privacy` and `/terms`; `GOOGLE_SITE_VERIFICATION` is the code from Google Search Console's HTML-tag method.
+
 ## Docs
 
 - [Setup, phones and deployment](docs/setup.md)

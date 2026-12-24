@@ -12,6 +12,7 @@ import { seatColours as colours } from "./seats";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
 import { RecorderLink } from "./recorder-link";
+import { SaveLeague } from "./save-league";
 import { Alerts } from "./alerts";
 import { canTrack, LiveOuting, savedOuting } from "./outing";
 import RealMap from "./real-map";
@@ -254,6 +255,7 @@ export default function LeagueBoard({ id }: { id: string }) {
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
     {loadError && <p role="alert" className="rw-problem">{loadError}</p>}
+    <SaveLeague league={id}/>
 
     {hoursLeft !== null && hoursLeft <= 24 && <section className="rw-nudge" aria-labelledby="nudge-title">
       <h2 id="nudge-title">Week {season!.week} closes in {Math.max(1, Math.round(hoursLeft))} h</h2>
