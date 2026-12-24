@@ -6,7 +6,7 @@ import { ApiError } from "./client";
 import { cityPlaces, suggestPlaces, landmarks, radii, type PlaceInput } from "./places";
 import { PhotoPicker } from "./avatar";
 import RealMap from "./real-map";
-import { lagosAreas } from "./areas";
+import { AreaPreview } from "./area-preview";
 
 const authClient = createAuthClient();
 
@@ -204,6 +204,7 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const areas = !joining && playsAreas(draft);
+  const known = Object.hasOwn(cityPlaces, draft.city);
   // With the built-in areas there is one step: everything is on the first screen.
   const lastStep = joining || placesStep || areas;
 
@@ -255,10 +256,15 @@ export function SetupForm({ joining, draft, onChange, onSubmit, submitLabel }: {
       {!joining && <label>League name<input name="name" maxLength={48} value={draft.name} onChange={e => set({ name: e.target.value })} placeholder="Saturday Striders" {...invalid("name")}/>{message("name")}</label>}
       <label>Your nickname<input name="nickname" maxLength={24} value={draft.nickname} onChange={e => set({ nickname: e.target.value })} autoComplete="nickname" {...invalid("nickname")}/>{message("nickname")}</label>
       <PhotoPicker value={draft.photo} name={draft.nickname} onPick={photo => set({ photo })}/>
-      {!joining && <label>City<input name="city" maxLength={100} list="league-cities" placeholder="Choose or enter a city" value={draft.city} onChange={e => set({ city: e.target.value })} {...invalid("city")}/><datalist id="league-cities">{Object.keys(cityPlaces).map(city => <option key={city} value={city}/>)}</datalist>{message("city")}</label>}
+      {!joining && <label>City<select name={known ? "city" : "cityChoice"} value={known ? draft.city : "other"} onChange={e => set({ city: e.target.value === "other" ? "" : e.target.value })} {...(known ? invalid("city") : {})}>
+        {Object.keys(cityPlaces).map(city => <option key={city} value={city}>{city}</option>)}
+        <option value="other">Another city…</option>
+      </select></label>}
+      {!joining && !known && <label>Which city?<input name="city" maxLength={100} placeholder="Ibadan" value={draft.city} onChange={e => set({ city: e.target.value })} {...invalid("city")}/></label>}
+      {!joining && message("city")}
     </fieldset>}
 
-    {areas && <p className="rw-target">You’ll play for <strong>West</strong> ({lagosAreas[0].covers}), <strong>Mainland</strong> ({lagosAreas[1].covers}) and <strong>Island</strong> ({lagosAreas[2].covers}).</p>}
+    {areas && <><p className="rw-note">Your league plays for all three Lagos areas. Distance anywhere inside one counts.</p><AreaPreview/></>}
 
     {!placesStep && problem?.field === "city" && draft.city.trim() && <button type="button" className="rw-link" onClick={() => {
       onChange({ ...draft, suggestedCity: draft.city.trim(), options: [], places: Array.from({ length: 3 }, () => ({ label: "", lat: null, lon: null, radius: 500 })), custom: [true, true, true] });

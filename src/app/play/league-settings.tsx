@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { Board } from "@/server/league/service";
+import { AreaPreview } from "./area-preview";
 import { Avatar } from "./avatar";
 import { api } from "./client";
 import { inviteLink } from "./invite-link";
@@ -44,7 +45,7 @@ export default function LeagueSettings({ id }: { id: string }) {
     finally { setBusy(false); }
   }
 
-  if (!data) return <Shell>
+  if (!data) return <Shell back={{ href: "/leagues", label: "My leagues" }}>
     <p role="status">{problem || "Opening league settings…"}</p>
     {problem && <p><Link href="/leagues">My leagues</Link></p>}
   </Shell>;
@@ -61,9 +62,8 @@ export default function LeagueSettings({ id }: { id: string }) {
     });
   }
 
-  return <Shell>
+  return <Shell back={{ href: `/play/leagues/${id}`, label: data.name }}>
     <section className="rw-settings">
-      <p><Link href={`/play/leagues/${id}`}>← Back to the league</Link></p>
       <p className="season-label">{data.captain ? "You’re the captain" : "League"}</p>
       <h1>{data.name}</h1>
       <p role="status" className="rw-note">{note}</p>
@@ -102,7 +102,9 @@ export default function LeagueSettings({ id }: { id: string }) {
       <div className="rw-setting">
         <h2>{areas ? "Areas" : "Places"}</h2>
         <div>
-          {editing
+          {areas
+            ? <><AreaPreview/><p className="rw-note">Lagos leagues play for these three areas, so there is nothing to change.</p></>
+            : editing
             ? <PlaceEditor current={data.places} clearsHeadStart={data.entries.length > 0} onCancel={() => setEditing(false)} onSave={async places => {
                 await api(`/leagues/${id}/places`, "PUT", { places });
                 await refresh(); setEditing(false); setNote("Places saved.");
@@ -110,10 +112,10 @@ export default function LeagueSettings({ id }: { id: string }) {
             : <>
               <ul className="rw-arealist">{data.places.map(p => <li key={p.idx}>{p.label}</li>)}</ul>
               {data.canEditPlaces ? <div className="rw-actions">
-                {!areas && <button type="button" disabled={busy} onClick={() => {
+                <button type="button" disabled={busy} onClick={() => {
                   if (confirm("Play for the West, Mainland and Island areas instead? Head-start distance is cleared.")) act("Now playing for the three Lagos areas.", () => api(`/leagues/${id}/places`, "PUT", { areas: "lagos" }));
-                }}>Use the three Lagos areas</button>}
-                <button type="button" className="rw-secondary" onClick={() => setEditing(true)}>Choose other places</button>
+                }}>Use the three Lagos areas</button>
+                <button type="button" className="rw-secondary" onClick={() => setEditing(true)}>Change places</button>
               </div> : <p className="rw-note">Fixed once the season has started.</p>}
             </>}
           <p className="rw-note">{data.gpsOnly ? "GPS only: typed distance does not count." : "GPS counts, and typed distance counts marked as typed."}</p>

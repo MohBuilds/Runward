@@ -17,5 +17,5 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   // Signed in from a league's "Sign in to keep it": go straight back to that board.
   if (user && next) redirect(next);
   const token = typeof query.token === "string" ? query.token : null;
-  return <Shell><AccountForm user={user && { name: user.name, email: user.email }} next={next} resetToken={token}/></Shell>;
+  return <Shell back={next ? { href: next, label: "Back to your league" } : { href: "/leagues", label: "My leagues" }}><AccountForm user={user && { name: user.name, email: user.email }} next={next} resetToken={token}/></Shell>;
 }

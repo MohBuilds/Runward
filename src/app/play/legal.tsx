@@ -9,7 +9,7 @@ export function Contact() {
 }
 
 export function Legal({ title, turn, children }: { title: string; turn: string; children: React.ReactNode }) {
-  return <Shell>
+  return <Shell back={{ href: "/", label: "Home" }}>
     <article className="rw-legal">
       <p className="season-label">Last updated {updated}</p>
       <h1>{title} <em>{turn}</em></h1>

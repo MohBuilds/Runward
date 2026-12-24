@@ -93,7 +93,7 @@ function SignIn({ next }: { next: string | null }) {
       <button type="button" className="rw-link" onClick={() => setView(creating ? "signin" : "create")}>{creating ? "I already have an account" : "New here? Create an account"}</button>
       {!creating && <button type="button" className="rw-link" onClick={() => setView("forgot")}>Forgot password?</button>}
     </div>
-    <p className="rw-note">By continuing you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy policy</Link>.</p>
+    <p className="rw-note">By continuing you agree to the <Link href="/terms" target="_blank">terms</Link> and <Link href="/privacy" target="_blank">privacy policy</Link>.</p>
   </section>;
 }
 
