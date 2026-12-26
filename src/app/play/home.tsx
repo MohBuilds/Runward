@@ -1,5 +1,6 @@
 "use client";
 
+import { useHomeWalk } from "./home-walk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,6 +89,9 @@ export default function Home() {
 
   const problem = error && <p role="alert" className="rw-problem">{error} <button type="button" className="rw-link" onClick={connect}>Retry</button></p>;
 
+  const walk = useHomeWalk(leagues !== null);
+  if (walk.screen) return walk.screen;
+
   return <Shell>
     {invite === undefined ? <p role="status">Opening…</p> : invite ? <>
       <button type="button" className="rw-back" onClick={dropInvite}><span aria-hidden="true"/>Home</button>
@@ -103,9 +107,10 @@ export default function Home() {
       <div className="season-cover">
         <div className="season-intro">
           <p className="season-label">A walking &amp; running league for friends</p>
-          <h1>Who runs<br/><em>your side of Lagos?</em></h1>
-          <p>West, Mainland or Island: walk or run the furthest in an area this week and it’s yours, until a friend takes it.</p>
-          <button type="button" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
+          <h1>Walk <em>anywhere.</em></h1>
+          <p>Every walk goes on your profile. Pass through a league place and your distance counts there too.</p>
+          {walk.button}
+          <button type="button" className="rw-link" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
           <small>2–10 players · Free in your browser</small>
           {!!leagues?.length && <p><Link href="/leagues">Go to my leagues →</Link></p>}
         </div>

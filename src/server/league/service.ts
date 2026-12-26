@@ -101,6 +101,8 @@ export async function accountSession(userId: string, deviceToken: string | undef
       where m.session_id = s.id and s.token_hash = $2 and s.user_id is null
         and not exists (select 1 from members mine where mine.league_id = m.league_id and mine.session_id = $1)`,
       [account, digest(deviceToken)]);
+    if (deviceToken) await db.query(`update personal_walks w set session_id = $1 from sessions s
+      where w.session_id = s.id and s.token_hash = $2 and s.user_id is null`, [account, digest(deviceToken)]);
     // A photo added as a guest comes along, unless the account already has one.
     if (deviceToken) await db.query(`insert into avatars (session_id, image, object_key, updated_at)
       select $1, a.image, a.object_key, a.updated_at from avatars a join sessions s on s.id = a.session_id where s.token_hash = $2 and s.user_id is null
@@ -429,18 +431,29 @@ export async function addOuting(session: string, leagueId: string, body: Record<
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);
-    const earlier = (await db.query("select original from entries where member_id = $1 and left(submission_id, length($2)) = $2 limit 1", [me.id, `${submissionId}-`])).rows[0];
+    const previous = (await db.query(
+      "select original, metres from personal_walks where member_id = $1 and submission_id = $2",
+      [me.id, submissionId])).rows[0];
+    if (previous) {
+      if (previous.original !== original) throw fail(409, "conflict", "That walk was already saved with different details.");
+      return { replayed: true, walked: previous.metres as number, saved: [] as { place: number; metres: number }[], takeovers: [] as { place: string; passed: string[] }[], alerts: [] as Alert[] };
+    }
+    const earlier = (await db.query("select original from entries where member_id = $1 and left(submission_id, length($2)) = $2 limit 1", [me.id, submissionId + "-"])).rows[0];
     if (earlier) {
       if (earlier.original !== original) throw fail(409, "conflict", "That outing was already saved with different details.");
-      return { replayed: true, walked: 0, saved: [] as { place: number; metres: number }[], takeovers: [] as { place: string; passed: string[] }[], alerts: [] as Alert[] };
+      return { replayed: true, walked: 0, saved: [], takeovers: [], alerts: [] };
     }
     const { season, week } = await openWeek(db, leagueId, body, now);
     const places = await placesOf(db, leagueId);
     const zones = places.map(zoneOf);
     // Without a step count nobody can tell a run from a ride in traffic, so that distance is not verified.
     const verified = fixes[0].length === 5;
-    if (!verified && await gpsOnlyLeague(db, leagueId)) throw fail(409, "no_steps", "This league needs step counting, so a ride cannot count as a walk. Allow motion or physical activity access, or update the recorder.");
+    const personalOnly = !verified && await gpsOnlyLeague(db, leagueId);
     const { metres, traces, total: walked } = zoneDistances(fixes, zones);
+    await db.query(
+      "insert into personal_walks (session_id, member_id, submission_id, finished_at, metres, original) values ($1,$2,$3,$4,$5,$6)",
+      [session, me.id, submissionId, now, walked, original]);
+    if (personalOnly) return { replayed: false, walked, personalOnly, saved: [], takeovers: [], alerts: [] };
     // Under 10 m is drift, not an outing.
     const credits = metres.map((m, place) => ({ place, metres: m, verified, track: traces[place], submissionId: `${submissionId}-${place}` }))
       .filter(c => c.metres >= 10 && c.metres <= 100_000);
@@ -531,6 +544,7 @@ export async function eraseMe(session: string, leagueId: string, now: Date) {
   return transaction(async db => {
     const me = await membership(db, leagueId, session);
     await lockLeague(db, leagueId, now);
+    await db.query("delete from personal_walks where member_id = $1", [me.id]);
     await db.query("delete from entries where member_id = $1", [me.id]);
     await db.query("delete from events where member_id = $1", [me.id]);
     await db.query("delete from recorder_connections where session_id = $1 and league_id = $2", [session, leagueId]);
@@ -565,9 +579,9 @@ export async function leagueSummaries(session: string, now: Date) {
 export type LeagueSummary = Awaited<ReturnType<typeof leagueSummaries>>[number];
 
 /** Your own numbers across every league: distance (GPS and typed), outings, places held, and the last eight weeks. */
-export async function profile(session: string, now: Date) {
+export async function profile(session: string, now: Date, zone = "UTC") {
   const leagues = await leagueSummaries(session, now);
-  const since = new Date(now.getTime() - 8 * 7 * DAY);
+
   return transaction(async db => {
     const totals = (await db.query(
       `select coalesce(sum(e.metres), 0)::int as metres,
@@ -576,14 +590,25 @@ export async function profile(session: string, now: Date) {
               count(distinct case when e.verified then e.member_id::text || regexp_replace(e.submission_id, '-[0-2]$', '') else e.id::text end)::int as outings
          from entries e join members m on m.id = e.member_id
         where m.session_id = $1 and e.deleted_at is null`, [session])).rows[0];
-    // Weeks start on Monday, counted back from this week, so empty weeks show as zero.
+    const walks = (await db.query(
+      `select coalesce(sum(metres) filter (where finished_at >= date_trunc('day', $2::timestamptz, $3)),0)::float8 as today,
+              coalesce(sum(metres) filter (where finished_at >= date_trunc('week', $2::timestamptz, $3)),0)::float8 as week,
+              coalesce(sum(metres),0)::float8 as total, count(*)::int as count
+         from personal_walks where session_id=$1`, [session, now, zone])).rows[0] as { today: number; week: number; total: number; count: number };
+    const recent = (await db.query(
+      "select finished_at as finished, metres from personal_walks where session_id=$1 order by finished_at desc limit 10",
+      [session])).rows as { finished: string; metres: number }[];
+    // Calendar weeks in the phone's time zone, including weeks without walks.
     const weekly = (await db.query(
-      `select to_char(w.week, 'YYYY-MM-DD') as week, coalesce(sum(e.metres), 0)::int as metres
-         from generate_series(date_trunc('week', $2::timestamptz) - interval '7 weeks', date_trunc('week', $2::timestamptz), interval '1 week') as w(week)
-         left join (entries e join members m on m.id = e.member_id and m.session_id = $1)
-           on e.deleted_at is null and e.created_at >= $3 and date_trunc('week', e.created_at) = w.week
-        group by w.week order by w.week`, [session, now, since])).rows as { week: string; metres: number }[];
+      `select to_char(w.week, 'YYYY-MM-DD') as week, coalesce(sum(p.metres),0)::float8 as metres
+       from generate_series(date_trunc('week', $2::timestamptz at time zone $3) - interval '7 weeks',
+                            date_trunc('week', $2::timestamptz at time zone $3), interval '1 week') w(week)
+       left join personal_walks p on p.session_id=$1
+         and p.finished_at >= (w.week at time zone $3)
+         and p.finished_at < ((w.week + interval '1 week') at time zone $3)
+       group by w.week order by w.week`, [session, now, zone])).rows as { week: string; metres: number }[];
     return {
+      walks, recent,
       metres: totals.metres as number, gps: totals.gps as number, typed: (totals.metres - totals.gps) as number,
       outings: totals.outings as number,
       holds: leagues.reduce((sum, l) => sum + l.holds, 0),
@@ -853,4 +878,58 @@ export async function memberAvatar(session: string, memberId: string) {
   return photoBytes(await transaction(async db => (await db.query(
     `select a.image, a.object_key from members them join members me on me.league_id = them.league_id and me.session_id = $1
        join avatars a on a.session_id = them.session_id where them.id = $2`, [session, memberId])).rows[0] as StoredPhoto, true));
+}
+/** A home walk has one private total and zero or more independent league credits. */
+export async function saveHomeWalk(session: string, body: Record<string, unknown>, now: Date) {
+  const submissionId = key(body.submissionId);
+  const fixes = parseFixes(body.fixes);
+  if (!fixes) throw fail(400, "invalid", "That GPS recording could not be read.");
+  const original = digest(JSON.stringify(fixes));
+  const verified = fixes[0].length === 5;
+  return transaction(async db => {
+    // A standalone walk has no member seat. Use the session UUID as its submission namespace.
+    await db.query("select id from sessions where id=$1 for update", [session]);
+    const previous = (await db.query(
+      "select original, metres from personal_walks where session_id=$1 and submission_id=$2",
+      [session, submissionId])).rows[0];
+    const alerts: Alert[] = [];
+    const saved: { place: number; metres: number; label: string; league: string }[] = [];
+    const takeovers: { place: string; passed: string[] }[] = [];
+    if (previous) {
+      if (previous.original !== original) throw fail(409, "conflict", "This walk was already saved with different readings.");
+      return { replayed: true, walked: Number(previous.metres), saved, takeovers, alerts };
+    }
+    const leagues = (await db.query(
+      `select l.id,l.name,m.id as member from leagues l join members m on m.league_id=l.id
+       where m.session_id=$1 and ($2 or not l.gps_only) order by l.id for update of l`,
+      [session, verified])).rows as { id: string; name: string; member: string }[];
+    const eligible = [];
+    for (const league of leagues) {
+      const season = await latestSeason(db, league.id);
+      const week = season ? weekAt(season.starts_at, now) : 1;
+      if (week > WEEKS) continue;
+      eligible.push({ league, season, week, places: await placesOf(db, league.id) });
+    }
+    const { total: walked, metres, traces } = zoneDistances(fixes, eligible.flatMap(item => item.places.map(zoneOf)));
+    await db.query(
+      "insert into personal_walks (session_id,member_id,submission_id,finished_at,metres,original) values ($1,$1,$2,$3,$4,$5)",
+      [session, submissionId, now, walked, original]);
+    let offset = 0;
+    for (const { league, season, week, places } of eligible) {
+      const credits: Credit[] = [];
+      for (const place of places) {
+        const index = offset++;
+        const distance = metres[index];
+        if (distance < 10 || distance > 100000) continue;
+        credits.push({ place: place.idx, metres: distance, verified, track: traces[index], submissionId: submissionId + "-" + place.idx });
+        saved.push({ place: place.idx, metres: distance, label: place.label, league: league.name });
+      }
+      if (!credits.length) continue;
+      await lockLeague(db, league.id, now);
+      const result = await credit(db, league.id, { id: league.member }, season ?? null, week, credits, original, now);
+      takeovers.push(...result.takeovers);
+      alerts.push(...result.alerts);
+    }
+    return { replayed: false, walked, saved, takeovers, alerts };
+  });
 }

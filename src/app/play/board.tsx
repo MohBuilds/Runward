@@ -12,17 +12,16 @@ import { seatColour } from "./seats";
 import { lastLeagueKey } from "./tab-bar";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
-import { RecorderLink } from "./recorder-link";
+import { InstallHint } from "./install-hint";
 import { SaveLeague } from "./save-league";
 import { areaByKey } from "./areas";
 import { activity } from "./roster";
 import { Avatar } from "./avatar";
-import { canTrack, LiveOuting, savedOuting } from "./outing";
+import { canTrack, clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
 import RealMap from "./real-map";
 import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
 
 type Win = { place: string; passed: string[]; line?: string };
-type OutingResult = { replayed: boolean; walked: number; saved: { place: number; metres: number }[]; takeovers: { place: string; passed: string[] }[] };
 const unheld = "var(--unheld)";
 type Entry = Board["entries"][number];
 type Place = Board["places"][number];
@@ -42,6 +41,7 @@ function statusOf(data: Board, place: Place) {
 
 export default function LeagueBoard({ id }: { id: string }) {
   const [data, setData] = useState<Board | null>(null);
+  const [boardTime, setBoardTime] = useState(Date.now);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [place, setPlace] = useState(0);
@@ -51,6 +51,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const [link, setLink] = useState("");
   const [win, setWin] = useState<Win | null>(null);
   const [focusOn, setFocusOn] = useState<{ target: string } | null>(null);
+  const [recap, setRecap] = useState<{ result: Saved; duration: number } | null>(null);
   const [tracking, setTracking] = useState(false);
   const [resumable, setResumable] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -62,6 +63,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const refresh = useCallback(async () => {
     try {
       const board = await api<Board>(`/leagues/${id}`);
+      setBoardTime(Date.now());
       setData(board);
       localStorage.setItem(lastLeagueKey, id);
       // Drop an edit whose entry has closed or been removed elsewhere.
@@ -134,7 +136,7 @@ export default function LeagueBoard({ id }: { id: string }) {
     .filter(c => c.need !== null).sort((a, b) => a.need! - b.need!);
   const nearest = chances[0];
   function goTo(idx: number) { setPlace(idx); setFocusOn({ target: gps ? "start-gps" : "distance" }); }
-  const hoursLeft = season && phase === "active" ? (new Date(season.endsAt).getTime() - Date.now()) / 3_600_000 : null;
+  const hoursLeft = season && phase === "active" ? (new Date(season.endsAt).getTime() - boardTime) / 3_600_000 : null;
   const outing = (entry: Entry) => data.entries.length - data.entries.findIndex(e => e.id === entry.id);
 
   async function act(work: () => Promise<unknown>) {
@@ -188,22 +190,19 @@ export default function LeagueBoard({ id }: { id: string }) {
     api<{ line: string | null }>(`/leagues/${id}/taunt`, "POST", {}).then(({ line }) => { if (line) setWin(old => old && { ...old, line }); }, () => {});
   }
 
-  async function outingSaved(result: OutingResult) {
-    setTracking(false); setResumable(false);
-    const board = await refresh();
-    const names = (board ?? data!).places;
-    setNotice(result.saved.length
-      ? `GPS outing saved: ${result.saved.map(s => `${km(s.metres)} km at ${names[s.place].label}`).join(", ")}.`
-      : result.replayed ? "That outing was already saved."
-      : `You walked ${km(result.walked)} km. None of it was inside your places, so nothing was added to the league.`);
-    if (result.takeovers[0]) celebrate(result.takeovers[0].place, result.takeovers[0].passed);
-    else setFocusOn({ target: "start-gps" });
+  function outingSaved(result: Saved, duration: number) {
+    setTracking(false);
+    setResumable(false);
+    setRecap({ result, duration });
+    window.scrollTo(0, 0);
+    if (result.saved.length) setPlace(result.saved[0].place);
+    void refresh();
   }
 
   function startOuting() {
     // iPhone only shares motion, which the step count needs, if asked from a tap.
     (window.DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission?.().catch(() => {});
-    track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); }
+    track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); window.scrollTo(0, 0); }
 
   // One tap to remind the group, with the standings in the message.
   const nudgeText = () => {
@@ -232,6 +231,40 @@ export default function LeagueBoard({ id }: { id: string }) {
     note="Week 1 starts the moment they join. They’ll see your head start."
     link={link} message={inviteText} busy={busy} onNewLink={newLink}/>;
   const canLog = phase === "active" || phase === "waiting";
+
+  if (recap) {
+    const { result, duration } = recap;
+    const takeover = result.takeovers[0];
+    const credited = result.saved.reduce((sum, entry) => sum + entry.metres, 0);
+    const title = takeover ? "You took " + takeover.place + "!" : result.replayed ? "Already saved" :
+      credited ? "You gained ground." : result.walked ? "You got moving." : "Walk complete";
+    return <main className="rw walk-mode">
+      <div className="walk-recap">
+        <Mark size={54}/>
+        <p>Walk complete · {clock(duration)}</p>
+        <h1>{title}</h1>
+        {!result.replayed && <>
+          <strong>{walkDistance(result.walked)}</strong>
+          <p>Walked in total</p>
+          {credited ? <ul>{result.saved.map(entry => <li key={entry.place}>
+            <span>{data.places[entry.place].label}</span><b>+{walkDistance(entry.metres)}</b>
+          </li>)}</ul> : <p>{result.personalOnly ? "Motion access is required for this league." : result.walked ? "Only distance inside a league place goes on the board." : "GPS didn’t pick up enough movement to add distance."}</p>}
+        </>}
+        <p>Saved to <Link href="/account">Me · Your walks</Link></p>
+        {takeover && <button type="button" className="rw-secondary" onClick={async () => {
+          track("picture_shared", id);
+          setNotice(await shareTakeover(takeover.place, nickname(me), colour(me), "I took " + takeover.place + ". Come and take it back."));
+        }}>Share takeover</button>}
+        {notice && <p role="status">{notice}</p>}
+        <button type="button" onClick={() => { setRecap(null); setFocusOn({ target: "start-gps" }); }}>Back to league</button>
+      </div>
+    </main>;
+  }
+
+  if (tracking) return <main className="rw walk-mode">
+    <LiveOuting gpsOnly={data.gpsOnly} league={id} zones={zones} mapZones={pins} week={openWeek} colour={colour(me)} onSaved={outingSaved}
+      onClose={() => { setTracking(false); setResumable(false); }}/>
+  </main>;
 
   const typedForm = () => <form onSubmit={submit}>
           {editing && <p className="rw-editing" id="editing-note">Editing outing {outing(editing)}: {km(editing.metres)} km at {data.places[editing.place].label}.{editing.place !== place && ` Saving moves it to ${current.label}.`}</p>}
@@ -267,6 +300,12 @@ export default function LeagueBoard({ id }: { id: string }) {
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
     {loadError && <p role="alert" className="rw-problem">{loadError} <button type="button" className="rw-link" onClick={refresh}>Try again</button></p>}
+    {notice && <p role="status" className="rw-target">{notice}</p>}
+    {canLog && gps && <div className="walk-start">
+      <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume walk" : "Start"}</button>
+      <p className="rw-note">Allow location and motion. Keep this screen open and unlocked.</p>
+      <InstallHint/>
+    </div>}
     <SaveLeague league={id}/>
 
     {hoursLeft !== null && hoursLeft <= 24 && <section className="rw-nudge" aria-labelledby="nudge-title">
@@ -275,13 +314,12 @@ export default function LeagueBoard({ id }: { id: string }) {
       <button type="button" onClick={() => { track("nudge_shared", id); share(nudgeText()); }}>Nudge the group</button>
     </section>}
 
-    {tracking ? <LiveOuting league={id} zones={zones} mapZones={pins} week={openWeek} colour={colour(me)} onSaved={outingSaved}
-      onClose={() => { setTracking(false); setResumable(false); }}/> : <div className="rw-board">
+    <div className="rw-board">
       <div className="rw-mapside">
         <RealMap zones={pins} selected={place} onSelect={setPlace} trace={trace?.track} traceColour={colour(me)} locate panel={close => <>
           <p><strong>{current.label}</strong> {statusOf(data, current)}</p>
           <p>{situation(rows, me)} <strong>{phase === "active" ? nextStep(rows, me) : ""}</strong></p>
-          {canLog && <button type="button" onClick={() => { close(); if (gps) startOuting(); else setFocusOn({ target: "distance" }); }}>{gps ? "Start a GPS outing" : "Log distance"}</button>}
+          <button type="button" onClick={close}>Back to board</button>
         </>}/>
         {trace && <p className="rw-note">Your route inside {data.places[trace.place].label}: {km(trace.metres)} km. Only you can see it. <button type="button" className="rw-link" onClick={() => setTrace(null)}>Hide</button></p>}
       </div>
@@ -296,20 +334,16 @@ export default function LeagueBoard({ id }: { id: string }) {
         <Ranking rows={shown} me={me}/>
         {phase === "active" && <p className="rw-target" id="take-rule">{situation(rows, me)} <strong>{nextStep(rows, me)}</strong></p>}
         {phase === "waiting" && <p className="rw-target" id="take-rule">Head start: <strong>whatever you log here, your friend has to beat in week 1.</strong></p>}
-        {canLog && gps && <div className="rw-gps">
-          <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume your GPS outing" : "Start a GPS outing"}</button>
-          <p className="rw-note">{data.gpsOnly ? "GPS only league. " : ""}Keep this open while you move; distance counts inside the shaded areas.</p>
-          {!data.gpsOnly && !zones[place] && <p className="rw-note">{current.label} has no map pin, so only typed distance counts there.</p>}
-        </div>}
+
         {canLog && data.gpsOnly && !gps && <p className="rw-note">This league counts GPS outings only. Open it on a phone browser that can share your location.</p>}
         {canLog && !data.gpsOnly && (gps ? <details className="rw-typed" open={typing} onToggle={e => setTyping((e.target as HTMLDetailsElement).open)}>
           <summary>Type a distance instead <span>counts as unverified</span></summary>
           {typedForm()}
         </details> : typedForm())}
-        {canLog && <RecorderLink league={id}/>}
-        <p role="status" className="rw-notice">{notice}</p>
+
+
       </section>
-    </div>}
+    </div>
 
     {phase === "waiting" && invite}
 

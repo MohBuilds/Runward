@@ -1,5 +1,6 @@
 "use client";
 
+import { useHomeWalk } from "./home-walk";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { LeagueSummary } from "@/server/league/service";
@@ -24,11 +25,16 @@ export default function MyLeagues() {
   }, []);
   useEffect(() => { const start = setTimeout(load); return () => clearTimeout(start); }, [load]);
 
+  const walk = useHomeWalk(leagues !== null);
+  if (walk.screen) return walk.screen;
+
   return <Shell back={{ href: "/", label: "Home" }}>
     <section className="rw-yours" aria-labelledby="yours-title">
       <p className="season-label">Welcome back</p>
       <h1 id="yours-title">Your <em>leagues</em></h1>
       {error && <p role="alert" className="rw-problem">{error} <button type="button" className="rw-link" onClick={load}>Retry</button></p>}
+      {walk.button}
+      <p className="rw-note">Walk anywhere. Your league places score automatically.</p>
       {!leagues && !error && <p role="status" className="rw-note">Opening…</p>}
       {leagues && !leagues.length && <p>You are not in a league yet. Start one, or open an invite link a friend sent you.</p>}
       {!!leagues?.length && <ul className="rw-league-cards">{leagues.map(l => <li key={l.id}>

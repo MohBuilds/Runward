@@ -18,7 +18,7 @@ export function AccountForm({ user, next, resetToken }: {
 }) {
   if (user) return <ProfileView user={user}/>;
   if (resetToken) return <NewPassword token={resetToken}/>;
-  return <SignIn next={next}/>;
+  return <>{!next && <GuestWalks/>}<SignIn next={next}/></>;
 }
 
 /** Runs one auth call; on success a full page load drops everything from the previous player. */
@@ -119,12 +119,47 @@ function NewPassword({ token }: { token: string }) {
 const stage = (l: Profile["leagues"][number]) => l.phase === "waiting" ? "Waiting for a friend" : l.phase === "finished" ? "Season over" : `Week ${l.week} of 4`;
 const weekLabel = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { day: "numeric", month: "short" });
 
+function loadProfile() {
+  return api<Profile>("/profile", "POST", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+}
+
+function GuestWalks() {
+  const [data, setData] = useState<Profile | null>(null);
+  useEffect(() => { loadProfile().then(setData, () => {}); }, []);
+  if (!data?.walks.count) return null;
+  return <section className="rw-profile"><WalkProgress data={data}/>
+    <p className="rw-note">Sign in here to keep your walks across devices.</p>
+  </section>;
+}
+
+const distance = (metres: number) => metres < 1000 ? metres + " m" : km(metres) + " km";
+
+function WalkProgress({ data }: { data: Profile }) {
+  const { walks, recent } = data;
+  return <>
+    <h2>Your walks</h2>
+    <dl className="personal-totals">
+      <div><dt>Today</dt><dd>{distance(walks.today)}</dd></div>
+      <div><dt>This week</dt><dd>{distance(walks.week)}</dd></div>
+    </dl>
+    <p className="rw-note">{distance(walks.total)} across {walks.count} {walks.count === 1 ? "walk" : "walks"} · Weeks start Monday</p>
+    {recent.length > 0 && <details>
+      <summary>Recent walks</summary>
+      <ul>{recent.map((walk, index) => <li key={index}>
+        <time dateTime={walk.finished}>{new Date(walk.finished).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+        <strong>{distance(walk.metres)}</strong>
+      </li>)}</ul>
+    </details>}
+    <WeeklyChart weeks={data.weekly}/>
+  </>;
+}
+
 /** Signed in: who you are, your numbers, your leagues. */
 function ProfileView({ user }: { user: { name: string; email: string } }) {
   const [data, setData] = useState<Profile | null>(null);
   const [problem, setProblem] = useState("");
   const { error, busy, run } = useAuthCall();
-  useEffect(() => { api<Profile>("/profile", "POST", {}).then(setData, e => setProblem((e as Error).message)); }, []);
+  useEffect(() => { loadProfile().then(setData, e => setProblem((e as Error).message)); }, []);
   const ownPhoto = useOwnPhoto();
   const first = (user.name || user.email).trim().split(/\s+/)[0];
 
@@ -140,6 +175,8 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
     {problem && <p role="alert" className="rw-problem">{problem}</p>}
     {!data && !problem && <p role="status" className="rw-note">Loading your numbers…</p>}
     {data && <>
+      <WalkProgress data={data}/>
+      <h2>League scores</h2>
       <dl className="rw-stats">
         <div className="rw-stat-lead"><dt>Total distance</dt><dd>{km(data.metres)}<small>km</small></dd></div>
         <div><dt>By GPS</dt><dd>{km(data.gps)}<small>km</small></dd></div>
@@ -147,7 +184,6 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
         <div><dt>Outings</dt><dd>{data.outings}</dd></div>
         <div><dt>Places you hold</dt><dd>{data.holds}</dd></div>
       </dl>
-      <WeeklyChart weeks={data.weekly}/>
       <h2>Your leagues</h2>
       {data.leagues.length ? <ul className="rw-league-cards">{data.leagues.map(l => <li key={l.id}>
         <Link href={`/play/leagues/${l.id}`}>
@@ -170,7 +206,7 @@ function WeeklyChart({ weeks }: { weeks: Profile["weekly"] }) {
   const best = weeks.reduce((a, b) => b.metres > a.metres ? b : a, weeks[0]);
   return <figure className="rw-weekly">
     <figcaption>
-      <span className="season-label">Last eight weeks</span>
+      <span className="season-label">Last eight weeks · km</span>
       <span className="rw-note">{best && best.metres > 0 ? `Best week: ${km(best.metres)} km, from ${weekLabel(best.week)}` : "Your first outing starts this chart."}</span>
     </figcaption>
     <div className="rw-bars" aria-hidden="true">

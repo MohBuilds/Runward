@@ -12,7 +12,7 @@ export default function Privacy() {
     <ul>
       <li><strong>Your league:</strong> the league name, your nickname, the three places (names and map pins) and the distances you log.</li>
       <li><strong>Your photo, if you add one:</strong> shrunk to a small square on your device first. You can remove it in Settings.</li>
-      <li><strong>GPS outings:</strong> your browser or the recorder app sends the readings for an outing. The server measures the distance from them and keeps only the points inside your league’s places. Readings elsewhere are not saved. Each reading carries a running step count, used once to leave out distance ridden in a vehicle and then discarded.</li>
+      <li><strong>GPS outings:</strong> your browser or the recorder app sends the readings for an outing. The server measures the distance from them and keeps only the points inside your league’s places. Your private profile stores the finish time and total distance of each walk, including distance outside league places. We discard GPS points outside those places. Each reading carries a running step count, used once to leave out distance ridden in a vehicle and then discarded.</li>
       <li><strong>Your account, if you sign in:</strong> your name and email address, and for Google sign-in the basic profile Google shares (name, email, picture). We do not get your Google password or read your Google data.</li>
       <li><strong>A cookie:</strong> one that keeps you in your leagues, and sign-in cookies if you use an account. Your light or dark choice and unfinished outings are kept in your browser.</li>
       <li><strong>Alerts, if you turn them on:</strong> the address your browser gives us for sending them.</li>
