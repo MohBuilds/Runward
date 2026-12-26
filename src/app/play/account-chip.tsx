@@ -35,6 +35,7 @@ export function AccountChip() {
   const path = usePathname();
   const [openOn, setOpenOn] = useState("");
   const [leagues, setLeagues] = useState<{ id: string; name: string }[]>([]);
+  const trigger = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   // Moving to another page closes the menu.
   const open = openOn === path;
@@ -42,11 +43,16 @@ export function AccountChip() {
   useEffect(() => {
     if (!open) return;
     const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !box.current?.contains(event.target as Node)) setOpenOn("");
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        trigger.current?.focus();
+      } else if (box.current?.contains(event.target as Node)) return;
+      setOpenOn("");
     };
+    document.addEventListener("focusin", close);
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+    return () => { document.removeEventListener("focusin", close); document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
   }, [open]);
 
   // Read the list when the menu is opened, so it is never stale.
@@ -70,16 +76,17 @@ export function AccountChip() {
   }
 
   return <div className="rw-account" ref={box}>
-    {!user && <Link href="/account" className="rw-signin">Sign in</Link>}
-    <button type="button" className="rw-me" aria-expanded={open} aria-controls="account-menu" aria-label={user ? `Your account: ${user.name || user.email}` : "Menu"} onClick={() => setOpenOn(open ? "" : path)}>
+    {!user && <Link href="/account#signin" className="rw-signin">Sign in</Link>}
+    <button ref={trigger} type="button" className="rw-me" aria-expanded={open} aria-controls="account-menu" aria-label={user ? `Your account: ${user.name || user.email}` : "Menu"} onClick={() => setOpenOn(open ? "" : path)}>
       {user ? <><Avatar src={photo} name={first} size={34}/><span className="rw-me-name">{first}</span><span className="rw-caret" aria-hidden="true"/></> : <span className="rw-burger" aria-hidden="true"/>}
     </button>
     {open && <div className="rw-menu" id="account-menu">
-      {user && <p><strong>{user.name || first}</strong><small>{user.email}</small></p>}
-      <Link href="/leagues" onClick={close}>My leagues</Link>
-      {leagues.slice(0, 5).map(l => <Link key={l.id} className="rw-menu-league" href={`/play/leagues/${l.id}`} onClick={close}>{l.name}</Link>)}
-      {user && <Link href="/account" onClick={close}>Profile</Link>}
-      <Link href="/settings" onClick={close}>Settings</Link>
+      <p><strong>{user ? user.name || first : "Guest profile"}</strong><small>{user ? user.email : "Saved in this browser"}</small></p>
+      <Link href="/account" aria-current={path === "/account" ? "page" : undefined} onClick={close}>My progress</Link>
+      <Link href="/leagues" aria-current={path === "/leagues" ? "page" : undefined} onClick={close}>My leagues</Link>
+      {leagues.slice(0, 3).map(l => <Link key={l.id} className="rw-menu-league" href={`/play/leagues/${l.id}`} onClick={close}>{l.name}</Link>)}
+
+      <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined} onClick={close}>Settings</Link>
       <div className="rw-menu-theme"><span>Dark mode</span><ThemeToggle/></div>
       {user && <button type="button" onClick={signOut}>Sign out</button>}
     </div>}

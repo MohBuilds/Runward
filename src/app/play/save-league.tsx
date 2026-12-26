@@ -8,7 +8,7 @@ export function SaveLeague({ league }: { league: string }) {
   const account = useAccount();
   if (account !== null) return null;
   return <p className="rw-guest-note">
-    <strong>Saved in this browser only.</strong> Clear its data or switch phone and this league is gone.{" "}
-    <Link href={`/account?next=${encodeURIComponent(`/play/leagues/${league}`)}`}>Sign in to keep it</Link>
+    Saved in this browser.{" "}
+    <Link href={`/account?next=${encodeURIComponent(`/play/leagues/${league}`)}`}>Sign in to play across devices</Link>
   </p>;
 }

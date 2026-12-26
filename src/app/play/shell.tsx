@@ -14,7 +14,7 @@ export function Shell({ back, children }: { back?: { href: string; label: string
   return <ViewTransition enter={slide} exit={slide} default="none"><main className="rw">
     <header>
       <Link className="rw-brand" href="/"><Mark size={30}/>{appName}</Link>
-      <nav aria-label="Your account and menu"><AccountChip/></nav>
+      <nav aria-label="Your account and menu"><Link className="desktop-nav" href="/leagues">My leagues</Link><Link className="desktop-nav" href="/account">My progress</Link><AccountChip/></nav>
     </header>
     {back && <Back {...back}/>}
     {children}

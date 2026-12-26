@@ -610,3 +610,106 @@ body{margin:0;background:var(--bg)}
 .rw .personal-totals ~ .rw-weekly {margin-top:22px}
 .rw button.home-start {width:100%;font-size:20px;min-height:56px;margin-block:10px}
 .walk-recap a.rw-button {width:100%}
+
+/* Home and shared navigation */
+.home-actions,.league-title,.league-walk {
+  display:flex;
+  align-items:center;
+  gap:clamp(14px,2vw,24px);
+}
+.home-actions .home-start {flex:1;max-width:250px}
+.home-actions .rw-link {white-space:nowrap}
+.rw .season-intro h1 em {display:block;letter-spacing:-.055em}
+.rw .season-intro .season-label {max-width:42ch}
+.rw .rw-menu {
+  width:min(310px,calc(100vw - 36px));
+  min-width:0;
+  max-height:calc(100dvh - 164px);
+  border-radius:18px;
+  padding:8px;
+  overflow-wrap:anywhere;
+  box-shadow:0 18px 56px #10141922;
+}
+.rw .rw-menu p {padding:12px 14px;gap:2px}
+.rw .rw-menu p strong {font-size:17px;letter-spacing:-.03em}
+.rw header nav .rw-menu a {min-height:46px;justify-content:space-between}
+.rw header nav .rw-menu a[aria-current] {background:var(--surface);font-weight:700}
+.rw header nav .rw-menu a[aria-current]::after {content:"";width:8px;height:8px;border-radius:50%;background:var(--brand)}
+.rw header nav .rw-menu a.rw-menu-league {min-height:44px;padding-left:26px;font-size:14px}
+.rw-menu-theme {border-top:1px solid var(--line);margin-top:6px}
+.rw .rw-menu-theme button.rw-theme {justify-content:space-between;padding:0 10px}
+.rw .rw-account .rw-me[aria-expanded=true] {background:var(--raised)}
+.rw header {position:relative;z-index:45}
+.rw .rw-tabs a[aria-current=page] {color:var(--text)}
+.rw .rw-tabs a[aria-current=page] svg {stroke:var(--brand);stroke-width:2.6}
+
+/* League list and board */
+.league-title {justify-content:space-between;flex-wrap:wrap;margin-bottom:24px}
+.rw .league-title h1 {margin:0}
+.rw .league-title .rw-button,.rw .rw-league-head .rw-button {
+  background:transparent;color:var(--text);border-color:var(--line);padding:10px 16px;
+}
+.rw .league-title .rw-button:hover,.rw .rw-league-head .rw-button:hover {background:var(--surface)}
+.league-walk {border-block:1px solid var(--line);padding-block:12px;margin-bottom:26px}
+.league-walk .home-start {max-width:210px}
+.league-walk p,.rw-league-head p:last-child {font-size:15px;color:var(--muted)}
+.rw-league-cards small {padding-right:24px}
+.rw-league-cards a {border-radius:16px;gap:12px;min-height:176px}
+.rw .rw-league-cards {grid-template-columns:repeat(auto-fill,minmax(min(100%,294px),1fr));gap:18px}
+.rw-league-head>div,.rw-profile-head>div {min-width:0;overflow-wrap:anywhere}
+.rw .rw-week h1 em {font-family:Georgia,serif;font-weight:400}
+.rw .rw-week {padding-top:12px}
+.rw .walk-start {margin:20px 0 12px}
+.rw .walk-start .rw-install {margin:0}
+@media(min-width:761px){
+  .walk-start {display:grid;grid-template-columns:minmax(220px,32%) 1fr auto;gap:18px;align-items:center}
+}
+
+/* Personal progress */
+.rw .personal-totals {
+  color:#181812;background:#ff783e;border:none;border-radius:18px;
+  padding:clamp(16px,3vw,28px);gap:0;
+}
+.personal-totals>div+div {border-left:1px solid #19181355;padding-left:clamp(12px,3vw,26px)}
+.personal-totals dt {color:inherit;font-size:15px;font-weight:550}
+.personal-totals dd {font-size:clamp(22px,5.4vw,48px);line-height:1.2;letter-spacing:-.055em}
+.rw-profile .personal-totals+.rw-note {margin:14px 0 18px}
+.rw-profile details {border-block:1px solid var(--line)}
+.rw-profile summary {font-weight:600;padding:6px 0}
+.rw-profile .rw-weekly {padding-top:12px}
+.rw-profile .profile-empty {margin-bottom:32px;color:var(--muted)}
+.rw-profile .profile-empty a {color:var(--text);font-weight:600}
+.rw-profile-head {gap:16px}
+.rw-profile-head .rw-note {margin-top:10px}
+@media(max-width:760px){
+  .rw:has(.rw-tabs) {padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+  .rw .rw-yours {padding-top:18px}
+  .rw .league-title h1 {font-size:clamp(32px,9vw,44px)}
+  .rw .league-title .rw-button {font-size:14px;padding:9px 12px;min-height:44px}
+  .league-walk .home-start {max-width:36%}
+  .league-walk p {font-size:14px;margin:0}
+  .rw .rw-profile-head h1 {font-size:36px}
+  .rw .rw-week h1 {font-size:34px}
+  .rw .rw-league-head .rw-button {font-size:13px;padding:8px 12px;min-height:44px}
+  .rw .rw-league-head {padding-top:12px}
+  .rw .season-cover {padding:36px 0 42px}
+  .season-intro .season-label {font-size:11px}
+  .rw .season-intro h1 {font-size:clamp(58px,15.8vw,88px)}
+  .rw .season-intro>p:not(.season-label) {margin:20px 0 14px}
+}
+.rw .rw-bars button.rw-bar,.rw .rw-bars button.rw-bar:hover:not(:disabled) {
+  background:transparent;border:0;padding:0 4px;border-radius:4px;
+  min-width:0;color:var(--text);align-items:center;line-height:1.25;
+}
+.rw .rw-bars button.rw-bar[aria-pressed=true] {background:var(--surface)}
+.rw-bar[aria-pressed=true] .rw-bar-value {opacity:1}
+.rw-bar .rw-bar-value {white-space:nowrap}
+.rw .rw-bars button.rw-bar i {flex-shrink:1}
+.rw header nav a.desktop-nav {font-size:14px;padding:0 6px}
+.rw header nav a.desktop-nav:hover {text-decoration:underline}
+@media(max-width:760px){
+  .rw header nav a.desktop-nav {display:none}
+  .rw .rw-bars button.rw-bar {padding-inline:3px}
+  .rw-bar .rw-bar-value {font-size:10px}
+  .rw .rw-bars {margin-right:10px}
+}

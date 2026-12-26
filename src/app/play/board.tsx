@@ -9,7 +9,6 @@ import { inviteLink as makeLink } from "./invite-link";
 import { watchLeague } from "./live";
 import { Mark } from "./mark";
 import { seatColour } from "./seats";
-import { lastLeagueKey } from "./tab-bar";
 import { shareTakeover } from "./share-card";
 import { Shell } from "./shell";
 import { InstallHint } from "./install-hint";
@@ -65,7 +64,6 @@ export default function LeagueBoard({ id }: { id: string }) {
       const board = await api<Board>(`/leagues/${id}`);
       setBoardTime(Date.now());
       setData(board);
-      localStorage.setItem(lastLeagueKey, id);
       // Drop an edit whose entry has closed or been removed elsewhere.
       setEditing(old => old && (board.entries.find(e => e.id === old.id) ?? null));
       setLoadError("");
@@ -135,7 +133,7 @@ export default function LeagueBoard({ id }: { id: string }) {
   const chances = data.places.map(p => ({ place: p, rows: rowsFor(data, p), need: shortfall(rowsFor(data, p), me) }))
     .filter(c => c.need !== null).sort((a, b) => a.need! - b.need!);
   const nearest = chances[0];
-  function goTo(idx: number) { setPlace(idx); setFocusOn({ target: gps ? "start-gps" : "distance" }); }
+  function goTo(idx: number) { setPlace(idx); setFocusOn({ target: "place-name" }); }
   const hoursLeft = season && phase === "active" ? (new Date(season.endsAt).getTime() - boardTime) / 3_600_000 : null;
   const outing = (entry: Entry) => data.entries.length - data.entries.findIndex(e => e.id === entry.id);
 
@@ -285,17 +283,17 @@ export default function LeagueBoard({ id }: { id: string }) {
     <div className="rw-league-head">
       <div>
         <p className="rw-league-name">{data.name}</p>
-        <p>{phase === "active" ? `Season ${season!.seq} · Week ${season!.week} of 4 · Closes ${deadline}` : phase === "waiting" ? "Not started yet" : `Season ${season!.seq} finished`}</p>
+        <p>{phase === "active" ? `Season ${season!.seq} · Week ${season!.week} of 4 · Closes ${deadline}` : phase === "waiting" ? "Waiting for a friend" : `Season ${season!.seq} finished`}</p>
       </div>
       <Link className="rw-button rw-secondary" href={`/play/leagues/${id}/settings`} transitionTypes={["nav-forward"]}>{data.captain ? "Settings" : "League info"}</Link>
     </div>
     <div className="rw-week">
       {phase === "active" ? nearest ? <>
-        <h1>{nearest.need ? <>More than {km(nearest.need)} km takes {nearest.place.label}</> : <>Any distance takes {nearest.place.label}</>}</h1>
-        {nearest.place.idx !== place && <p><button type="button" className="rw-link" onClick={() => goTo(nearest.place.idx)}>Log it there</button></p>}
+        <h1>{nearest.need ? <>Walk {walkDistance(Math.max(10, nearest.need + 1))} to take <em>{nearest.place.label}</em></> : <>Be first to claim <em>{nearest.place.label}</em></>}</h1>
+        {nearest.place.idx !== place && <p><button type="button" className="rw-link" onClick={() => goTo(nearest.place.idx)}>View this place</button></p>}
       </> : <h1>You hold all {data.places.length} places</h1> : <>
         <h1>{phase === "waiting" ? "Get a head start" : winnerLine}</h1>
-        {phase === "waiting" && <p>Log distance now. It counts in week 1, and the four weeks start when your first friend joins.</p>}
+        {phase === "waiting" && <p>Your walks count toward week one. The season starts when your first friend joins.</p>}
       </>}
       {phase === "finished" && <button type="button" disabled={busy} onClick={() => act(() => api(`/leagues/${id}/seasons`, "POST", { after: season!.seq }))}>Start the next season</button>}
     </div>
@@ -303,10 +301,9 @@ export default function LeagueBoard({ id }: { id: string }) {
     {notice && <p role="status" className="rw-target">{notice}</p>}
     {canLog && gps && <div className="walk-start">
       <button type="button" id="start-gps" onClick={startOuting}>{resumable ? "Resume walk" : "Start"}</button>
-      <p className="rw-note">Allow location and motion. Keep this screen open and unlocked.</p>
+      <p className="rw-note">Allow location and motion, then keep your phone unlocked.</p>
       <InstallHint/>
     </div>}
-    <SaveLeague league={id}/>
 
     {hoursLeft !== null && hoursLeft <= 24 && <section className="rw-nudge" aria-labelledby="nudge-title">
       <h2 id="nudge-title">Week {season!.week} closes in {Math.max(1, Math.round(hoursLeft))} h</h2>
@@ -328,7 +325,7 @@ export default function LeagueBoard({ id }: { id: string }) {
           <span><i style={{ background: colour(p.holder) }}/>{p.label}</span>
           <small>{p.holder ? who(p.holder) : p.ranking[0]?.metres ? "Tied" : "Open"}</small>
         </button>)}</div>
-        <h2 id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
+        <h2 tabIndex={-1} id="place-name"><Mark size={34} dot={colour(current.holder)}/>{current.label}</h2>
         {areaByKey(current.area) && <p className="rw-note">{areaByKey(current.area)!.covers}</p>}
         <p className="rw-status">{statusOf(data, current)}</p>
         <Ranking rows={shown} me={me}/>
@@ -345,6 +342,7 @@ export default function LeagueBoard({ id }: { id: string }) {
       </section>
     </div>
 
+    <SaveLeague league={id}/>
     {phase === "waiting" && invite}
 
     <section className="rw-members" aria-labelledby="members-title">

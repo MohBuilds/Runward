@@ -30,13 +30,16 @@ export default function MyLeagues() {
 
   return <Shell back={{ href: "/", label: "Home" }}>
     <section className="rw-yours" aria-labelledby="yours-title">
-      <p className="season-label">Welcome back</p>
+      <div className="league-title">
       <h1 id="yours-title">Your <em>leagues</em></h1>
+      {leagues && <Link className="rw-button rw-secondary" href="/#start">Create league</Link>}
+      </div>
       {error && <p role="alert" className="rw-problem">{error} <button type="button" className="rw-link" onClick={load}>Retry</button></p>}
-      {walk.button}
-      <p className="rw-note">Walk anywhere. Your league places score automatically.</p>
+      <div className="league-walk">{walk.button}
+        <p>Walk anywhere. Each league scores the places you pass through.</p>
+      </div>
       {!leagues && !error && <p role="status" className="rw-note">Opening…</p>}
-      {leagues && !leagues.length && <p>You are not in a league yet. Start one, or open an invite link a friend sent you.</p>}
+      {leagues && !leagues.length && <p>Create a league to compete with friends, or open a friend’s invite link to join theirs.</p>}
       {!!leagues?.length && <ul className="rw-league-cards">{leagues.map(l => <li key={l.id}>
         <Link href={`/play/leagues/${l.id}`} transitionTypes={["nav-forward"]}>
           <small>{stage(l)} · {l.players} {l.players === 1 ? "player" : "players"}</small>
@@ -45,8 +48,7 @@ export default function MyLeagues() {
           <b aria-hidden="true">→</b>
         </Link>
       </li>)}</ul>}
-      {!!leagues?.length && account === null && <p className="rw-guest-note"><strong>These leagues live in this browser only.</strong> <Link href="/account">Sign in</Link> to keep them on every phone and computer.</p>}
-      {leagues && <Link className="rw-button" href="/#start">{leagues.length ? "Start another league" : "Start a league"}</Link>}
+      {!!leagues?.length && account === null && <p className="rw-guest-note">Saved in this browser. <Link href="/account#signin">Sign in to play across devices</Link></p>}
       <InstallHint/>
     </section>
   </Shell>;

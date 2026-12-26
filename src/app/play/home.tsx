@@ -1,7 +1,6 @@
 "use client";
 
 import { useHomeWalk } from "./home-walk";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeagueSummary } from "@/server/league/service";
@@ -106,26 +105,24 @@ export default function Home() {
       {problem}
       <div className="season-cover">
         <div className="season-intro">
-          <p className="season-label">A walking &amp; running league for friends</p>
+          <p className="season-label">Free walking &amp; running tracker</p>
           <h1>Walk <em>anywhere.</em></h1>
-          <p>Every walk goes on your profile. Pass through a league place and your distance counts there too.</p>
-          {walk.button}
-          <button type="button" className="rw-link" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Start a league <span aria-hidden="true">→</span></button>
-          <small>2–10 players · Free in your browser</small>
-          {!!leagues?.length && <p><Link href="/leagues">Go to my leagues →</Link></p>}
+          <p>See how far you walk today and this week. Compete with friends for the parks and streets you share.</p>
+          <div className="home-actions">{walk.button}
+          <button type="button" className="rw-link" onClick={() => { track("start_clicked"); location.hash = "start"; }}>Create a league</button></div>
         </div>
         <aside className="season-bib" aria-label="Season format">
-          <div className="bib-top"><Mark size={32} dot="currentColor"/><strong>Season pass</strong></div>
+          <div className="bib-top"><Mark size={32} dot="currentColor"/><strong>League season</strong></div>
           <div className="bib-distance"><strong>04</strong><span>weeks</span></div>
-          <div className="bib-foot"><span>Three places to hold</span><b>One league</b></div>
+          <div className="bib-foot"><span>3 places</span><b>2–10 players</b></div>
         </aside>
       </div>
       <section className="season-guide" aria-labelledby="season-guide-title">
-        <h2 id="season-guide-title">How a season unfolds</h2>
+        <h2 id="season-guide-title">Playing with friends?</h2>
         <ol>
-          <li><small>Before you head out</small><div><h3>Start your league.</h3><p>In Lagos you play for West, Mainland and Island; elsewhere choose three public spots. Send one invite link to the friends you want to challenge.</p></div></li>
-          <li><small>On your next outing</small><div><h3>Take the long loop.</h3><p>Start a GPS outing. Every kilometre inside a spot counts at any pace. Go further there than anyone else this week and you take the lead.</p></div></li>
-          <li><small>At the weekly close</small><div><h3>Hold your ground.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
+          <li><small>Set up</small><div><h3>Start your league.</h3><p>Pick three places and invite friends with one link. Your first friend starts the four-week season when they join.</p></div></li>
+          <li><small>Walk or run</small><div><h3>Take the long loop.</h3><p>Tap Start before you leave. Cover the most ground inside a place this week to take the lead.</p></div></li>
+          <li><small>Score</small><div><h3>Hold your ground.</h3><p>Each place you hold earns a point. Share your takeover with the group. Whoever has the most points after four weeks wins.</p></div></li>
         </ol>
         <p className="rw-note">Your friends see your distances. Your route stays private.</p>
       </section>

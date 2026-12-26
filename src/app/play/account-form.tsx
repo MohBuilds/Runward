@@ -64,7 +64,7 @@ function SignIn({ next }: { next: string | null }) {
   </section>;
 
   const creating = view === "create";
-  return <section className="rw-form">
+  return <section id="signin" className="rw-form">
     <p className="season-label">{next ? "Keep your league" : "Account"}</p>
     <h1>{creating ? <>Create your <em>account</em></> : <>Sign <em>in</em></>}</h1>
     <p>{next ? "Sign in on this browser and the league comes with you, to any phone or computer." : "Your leagues and distances follow your account to any phone or computer. Playing as a guest still works, but only in one browser."}</p>
@@ -125,10 +125,16 @@ function loadProfile() {
 
 function GuestWalks() {
   const [data, setData] = useState<Profile | null>(null);
-  useEffect(() => { loadProfile().then(setData, () => {}); }, []);
-  if (!data?.walks.count) return null;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    loadProfile().then(setData, () => setFailed(true));
+  }, []);
+  useEffect(() => {
+    if (data && location.hash === "#signin") document.getElementById("signin")?.scrollIntoView();
+  }, [data]);
+  if (failed || !data) return null;
   return <section className="rw-profile"><WalkProgress data={data}/>
-    <p className="rw-note">Sign in here to keep your walks across devices.</p>
+    <p className="rw-note">Sign in to keep your walks across devices.</p>
   </section>;
 }
 
@@ -150,7 +156,7 @@ function WalkProgress({ data }: { data: Profile }) {
         <strong>{distance(walk.metres)}</strong>
       </li>)}</ul>
     </details>}
-    <WeeklyChart weeks={data.weekly}/>
+    {walks.count > 0 ? <WeeklyChart weeks={data.weekly}/> : <p className="profile-empty">Your first walk starts your weekly chart. <Link href="/">Go for a walk →</Link></p>}
   </>;
 }
 
@@ -169,13 +175,14 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
       <div>
         <p className="season-label">Your profile</p>
         <h1>Hi, <em>{first}</em></h1>
-        <p className="rw-note">{user.name} · {user.email} · <Link href="/settings">Edit profile</Link></p>
+        <p className="rw-note"><Link href="/settings">Edit profile</Link></p>
       </div>
     </div>
     {problem && <p role="alert" className="rw-problem">{problem}</p>}
     {!data && !problem && <p role="status" className="rw-note">Loading your numbers…</p>}
     {data && <>
       <WalkProgress data={data}/>
+      {(data.leagues.length > 0 || data.outings > 0) && <>
       <h2>League scores</h2>
       <dl className="rw-stats">
         <div className="rw-stat-lead"><dt>Total distance</dt><dd>{km(data.metres)}<small>km</small></dd></div>
@@ -183,7 +190,7 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
         <div><dt>Unverified</dt><dd>{km(data.typed)}<small>km</small></dd></div>
         <div><dt>Outings</dt><dd>{data.outings}</dd></div>
         <div><dt>Places you hold</dt><dd>{data.holds}</dd></div>
-      </dl>
+      </dl></>}
       <h2>Your leagues</h2>
       {data.leagues.length ? <ul className="rw-league-cards">{data.leagues.map(l => <li key={l.id}>
         <Link href={`/play/leagues/${l.id}`}>
@@ -193,7 +200,7 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
           <b aria-hidden="true">→</b>
         </Link>
       </li>)}</ul> : <p className="rw-note">No leagues yet. <Link href="/#start">Start one</Link>.</p>}
-      <p className="rw-note">Played as a guest in another browser? Open the site there and sign in, and those leagues join this account.</p>
+
     </>}
     {error && <p role="alert" className="rw-problem">{error}</p>}
     <button type="button" className="rw-secondary" disabled={busy} onClick={() => { flash("out"); run(() => authClient.signOut(), "/account").then(ok => { if (!ok) flash("clear"); }); }}>Sign out</button>
@@ -202,19 +209,20 @@ function ProfileView({ user }: { user: { name: string; email: string } }) {
 
 /** Distance per week for the last eight weeks: one series, so one colour and no legend. */
 function WeeklyChart({ weeks }: { weeks: Profile["weekly"] }) {
+  const [selected, setSelected] = useState<number | null>(null);
   const top = Math.max(...weeks.map(w => w.metres), 1);
   const best = weeks.reduce((a, b) => b.metres > a.metres ? b : a, weeks[0]);
   return <figure className="rw-weekly">
     <figcaption>
       <span className="season-label">Last eight weeks · km</span>
-      <span className="rw-note">{best && best.metres > 0 ? `Best week: ${km(best.metres)} km, from ${weekLabel(best.week)}` : "Your first outing starts this chart."}</span>
+      <span className="rw-note" aria-live="polite">{selected !== null ? "Week of " + weekLabel(weeks[selected].week) + " · " + distance(weeks[selected].metres) : best && best.metres > 0 ? `Best week: ${km(best.metres)} km, from ${weekLabel(best.week)}` : "Your first outing starts this chart."}</span>
     </figcaption>
-    <div className="rw-bars" aria-hidden="true">
-      {weeks.map((w, i) => <div key={w.week} className="rw-bar" data-now={i === weeks.length - 1 || undefined} title={`Week from ${weekLabel(w.week)}: ${km(w.metres)} km`}>
+    <div className="rw-bars">
+      {weeks.map((w, i) => <button type="button" key={w.week} className="rw-bar" aria-label={weekLabel(w.week) + ", " + distance(w.metres)} aria-pressed={selected === i} onClick={() => setSelected(selected === i ? null : i)} data-now={i === weeks.length - 1 || undefined} title={`Week from ${weekLabel(w.week)}: ${km(w.metres)} km`}>
         <span className="rw-bar-value">{km(w.metres)}</span>
         <i style={{ height: `${Math.max(w.metres / top * 100, w.metres ? 3 : 0)}%` }}/>
         <small>{i === weeks.length - 1 ? "This week" : weekLabel(w.week)}</small>
-      </div>)}
+      </button>)}
     </div>
     <table className="rw-hidden">
       <caption>Distance per week</caption>
