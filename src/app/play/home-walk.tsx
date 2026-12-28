@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { track } from "./client";
 import { Mark } from "./mark";
 import { askMotion, clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
 
@@ -20,6 +21,8 @@ export function useHomeWalk(ready: boolean) {
       return;
     }
     await askMotion();
+    // A resumed walk was already counted when it began.
+    if (!savedOuting("home")) track("home_walk_started");
     setActive(true);
     window.scrollTo(0, 0);
   }

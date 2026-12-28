@@ -41,8 +41,8 @@ function key(value: unknown) {
 }
 
 /** Events the browser may report. Everything else is recorded by the server where it happens. */
-export const clientEvents = ["start_clicked", "gps_started", "invite_shared", "invite_copied", "picture_shared", "recap_shared", "nudge_shared"] as const;
-type EventName = "visitor" | "league_created" | "player_joined" | "season_started" | "outing_logged" | "head_start_logged" | "gps_outing" | "alerts_on" | "nudge_sent"
+export const clientEvents = ["start_clicked", "gps_started", "home_walk_started", "invite_shared", "invite_copied", "picture_shared", "recap_shared", "nudge_shared"] as const;
+type EventName = "visitor" | "league_created" | "player_joined" | "season_started" | "outing_logged" | "head_start_logged" | "gps_outing" | "home_walk_saved" | "alerts_on" | "nudge_sent"
   | "takeover" | "season_renewed" | "recorder_paired" | (typeof clientEvents)[number];
 
 /** Record one product event. Only random IDs and a week number: nothing a player typed. */
@@ -914,6 +914,7 @@ export async function saveHomeWalk(session: string, body: Record<string, unknown
     await db.query(
       "insert into personal_walks (session_id,member_id,submission_id,finished_at,metres,original) values ($1,$1,$2,$3,$4,$5)",
       [session, submissionId, now, walked, original]);
+    await track(db, "home_walk_saved", now);
     let offset = 0;
     for (const { league, season, week, places } of eligible) {
       const credits: Credit[] = [];
