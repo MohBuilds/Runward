@@ -49,6 +49,46 @@ assert.ok(mixed > 180 && mixed < 380, `walk then ride: ${mixed}`);
 assert.ok(parseFixes([[1, 2, 3, 4, 0], [1, 2, 5, 4, 2]]));
 assert.equal(parseFixes([[1, 2, 3, 4, 0], [1, 2, 5, 4]]), null, "steps on some readings only");
 
+// Screen off part-way: the page gets no readings or steps, then marks the first reading after it.
+const hide = (fixes: Fix[], from: number, to: number, stepsInside = 0): Fix[] => {
+  const lost = fixes.find(f => f[2] >= to)![4]! - fixes.findLast(f => f[2] <= from)![4]! - stepsInside;
+  let first = true;
+  return fixes.filter(f => f[2] <= from || f[2] >= to).map(f => {
+    if (f[2] <= from) return f;
+    const g: Fix = first ? [f[0], f[1], f[2], f[3], f[4]! - lost, 1] : [f[0], f[1], f[2], f[3], f[4]! - lost];
+    first = false;
+    return g;
+  });
+};
+const long = stepped(walk(-800, 1600), 1.8), full = zoneDistances(long, [park]).total;
+const locked = zoneDistances(hide(long, 300, 600), [park]);
+assert.ok(Math.abs(locked.total - full) <= 25 && locked.ridden === 0, `locked for 5 minutes on foot: ${locked.total} of ${full}`);
+assert.ok(parseFixes(hide(long, 300, 600)), "a pause is a valid recording");
+// Unmarked, the same hole is ground without steps.
+assert.ok(zoneDistances(hide(long, 300, 600).map(f => f.slice(0, 5) as Fix), [park]).total < full - 400, "unmarked hole");
+// Locked twice: both missed stretches count.
+assert.ok(Math.abs(zoneDistances(hide(hide(long, 200, 400), 600, 800), [park]).total - full) <= 40, "two pauses");
+// Locked for too long.
+const far = stepped(walk(-2000, 4000), 1.8);
+assert.ok(zoneDistances(hide(far, 300, 1500), [park]).total < zoneDistances(far, [park]).total - 1500, "a long pause is not guessed");
+// Walk, lock the phone, ride 5 minutes at 11 km/h, then walk on: the ride earns nothing.
+const join = (parts: [metres: number, speed: number, steps: number][]): Fix[] => {
+  let m = -800, t = 0, steps = 0;
+  return parts.flatMap(([metres, speed, rate]) => {
+    const part = walk(m, metres, speed, 5, 8, t).map(f => [f[0], f[1], f[2], f[3], Math.round(steps + (f[2] - t) * rate)] as Fix);
+    m += metres + speed * 5; t = part.at(-1)![2] + 5; steps = part.at(-1)![4]!;
+    return part;
+  });
+};
+const lift = join([[280, 1.4, 1.8], [900, 3, 0], [280, 1.4, 1.8]]);
+const ride = zoneDistances(hide(lift, 200, 505), [park]);
+assert.ok(ride.total < 600 && ride.ridden > 800, `locked during a ride: ${ride.total}`);
+// Slow traffic with the phone locked, still riding when it is unlocked: nothing for the gap.
+const crawl = join([[280, 1.4, 1.8], [900, 1.8, 0]]);
+assert.ok(zoneDistances(hide(crawl, 200, 500), [park]).total < 300, "unlocked while still riding");
+assert.equal(parseFixes([[1, 2, 3, 4, 0], [1, 2, 5, 4, 2, 7]]), null, "bad pause mark");
+assert.equal(parseFixes([[1, 2, 3, 4, 0, 1], [1, 2, 5, 4, 2]]), null, "nothing to resume from");
+
 // The web step detector, fed made-up accelerometer readings at 50 Hz for 20 seconds.
 const count = (size: (seconds: number) => number) => {
   const step = stepCounter();

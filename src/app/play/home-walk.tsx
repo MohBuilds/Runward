@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Mark } from "./mark";
-import { clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
+import { askMotion, clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
 
 export function useHomeWalk(ready: boolean) {
   const [active, setActive] = useState(false);
@@ -14,12 +14,12 @@ export function useHomeWalk(ready: boolean) {
     return () => clearTimeout(timer);
   }, []);
 
-  function start() {
+  async function start() {
     if (!navigator.geolocation) {
       window.alert("Open this site over HTTPS in a browser with location access.");
       return;
     }
-    (window.DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission?.().catch(() => {});
+    await askMotion();
     setActive(true);
     window.scrollTo(0, 0);
   }
