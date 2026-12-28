@@ -16,7 +16,7 @@ import { SaveLeague } from "./save-league";
 import { areaByKey } from "./areas";
 import { activity } from "./roster";
 import { Avatar } from "./avatar";
-import { canTrack, clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
+import { askMotion, canTrack, clock, LiveOuting, savedOuting, walkDistance, type Saved } from "./outing";
 import RealMap from "./real-map";
 import { cardState, nextStep, Ranking, shortfall, situation, type Row } from "./standings";
 
@@ -197,9 +197,8 @@ export default function LeagueBoard({ id }: { id: string }) {
     void refresh();
   }
 
-  function startOuting() {
-    // iPhone only shares motion, which the step count needs, if asked from a tap.
-    (window.DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission?.().catch(() => {});
+  async function startOuting() {
+    await askMotion();
     track("gps_started", id); setTrace(null); setNotice(""); setTracking(true); window.scrollTo(0, 0); }
 
   // One tap to remind the group, with the standings in the message.

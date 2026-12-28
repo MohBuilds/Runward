@@ -29,6 +29,8 @@ export async function share(message: string) {
   window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
 }
 
+export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
 /** Count a product moment, such as a tap on Share. Fire and forget: it never blocks or fails the tap. */
 export function track(name: "start_clicked" | "gps_started" | "invite_shared" | "invite_copied" | "picture_shared" | "recap_shared" | "nudge_shared", league?: string) {
   api("/events", "POST", { name, league }).catch(() => {});

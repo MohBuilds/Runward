@@ -64,6 +64,9 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
   const latest = useRef({ zones, selected, onSelect, me, route, trace, traceColour, onPick, locate });
   const fitted = useRef("");
   const drawnPins = useRef("");
+  // During an outing the map keeps you in the middle until you move it yourself.
+  const [following, setFollowing] = useState(true);
+  const framed = useRef(false);
   // The map's own listeners read the newest props through this. Declared first, so it runs before the drawing below.
   useEffect(() => { latest.current = { zones, selected, onSelect, me, route, trace, traceColour, onPick, locate }; });
 
@@ -82,6 +85,7 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
         if (latest.current.locate) m.addControl(new maplibre.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), "bottom-right");
         // Tapping anywhere inside an area picks it, not only its pin.
         m.on("click", "zones-fill", e => { if (!latest.current.onPick) latest.current.onSelect(Number(e.features?.[0]?.properties.idx)); });
+        m.on("dragstart", e => { if (e.originalEvent) setFollowing(false); });
         m.on("style.load", () => {
           m.addSource("zones", { type: "geojson", data: empty });
           m.addSource("route", { type: "geojson", data: empty });
@@ -175,6 +179,8 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     if (placed.length && key !== fitted.current) {
       fitted.current = key;
       import("maplibre-gl").then(maplibre => {
+        // Already showing where you are.
+        if (framed.current) return;
         const bounds = new maplibre.LngLatBounds();
         for (const z of placed) for (const p of outline(z)) bounds.extend(p);
         m.fitBounds(bounds, { padding: box.current && box.current.clientWidth < 500 ? 20 : 48, maxZoom: 15, duration: 0 });
@@ -216,8 +222,15 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     });
   }
 
-  // Keep you in view during an outing, and move to a searched place.
-  useEffect(() => { if (map.current && me) map.current.jumpTo({ center: [me.lon, me.lat] }); }, [me]);
+  // Keep you in view during an outing, close enough to see streets. While GPS is away, stay at the end of the route.
+  useEffect(() => {
+    const m = map.current, end = route?.at(-1), at = me ? [me.lat, me.lon] : end;
+    // Never pull the map from under a finger.
+    if (!m || !ready || !at || !following || m.isZooming()) return;
+    m.jumpTo({ center: [at[1], at[0]], ...(framed.current ? {} : { zoom: 16 }) });
+    framed.current = true;
+  }, [ready, me, route, following]);
+  // Move to a searched place.
   useEffect(() => { if (map.current && focus) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 15 }); }, [focus]);
 
   const unpinned = zones.filter(z => z.lat === null || z.lon === null);
@@ -225,6 +238,9 @@ export default function RealMap({ zones, selected, onSelect, me, route, trace, t
     {failed
       ? <p className="rw-realmap rw-map-failed" role="status">The map could not load on this device. The places are listed below.</p>
       : <div ref={box} className="rw-realmap" role="region" aria-label={label}/>}
+    {(me || route?.length) && !following && !failed && <div className="rw-maptools">
+      <button type="button" onClick={() => setFollowing(true)}>Re-centre</button>
+    </div>}
     {panel && !failed && <div className="rw-maptools">
       <button type="button" onClick={showAll}>Show all</button>
       <button type="button" aria-pressed={full} onClick={() => setFull(!full)}>{full ? "Close map" : "Full screen"}</button>

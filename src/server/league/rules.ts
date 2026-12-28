@@ -54,9 +54,10 @@ export function parseMetres(km: unknown) {
 
 /**
  * One GPS reading: latitude and longitude ×100 000 (whole numbers), seconds since the outing began, accuracy in metres
- * and, from a phone that can count them, steps taken since the outing began.
+ * and, from a phone that can count them, steps taken since the outing began. `resumed` is 1 on the first reading
+ * after the web page was hidden (screen off, another app): no steps could be counted since the reading before it.
  */
-export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number, steps?: number];
+export type Fix = [latE5: number, lonE5: number, t: number, accuracy: number, steps?: number, resumed?: number];
 /** Where distance counts: a circle around a pin, or a drawn shape (then the pin only labels it). */
 export type Zone = { lat: number; lon: number; radius: number; polygon?: [lat: number, lon: number][] };
 
@@ -73,6 +74,9 @@ export const GPS = {
   maxStride: 2.5,
   /** Steps and distance are compared over this many seconds either side: step counters report late and in bursts. */
   stepWindow: 30,
+  /** A stretch missed while the page was hidden counts, in a straight line, up to this long and this fast (7 km/h). */
+  maxPause: 15 * 60,
+  maxPausedSpeed: 2,
   maxFixes: 8000,
   maxSeconds: 6 * 3600,
 };
@@ -188,13 +192,34 @@ function withSteps(fixes: Fix[], moves: Move[]) {
     }
     return fixes[low][4]!;
   };
-  // Moves are in time order, so the window slides: `first` to `end` are the ones near the move being judged.
-  let first = 0, end = 0, near = 0;
-  return moves.filter(move => {
-    while (end < moves.length && moves[end].from.t < move.to.t + GPS.stepWindow) near += moves[end++].metres;
-    while (moves[first].to.t <= move.from.t - GPS.stepWindow) near -= moves[first++].metres;
-    const steps = stepsAt(moves[end - 1].to.t) - stepsAt(moves[first].from.t);
-    return steps * GPS.maxStride >= near;
+  const onFoot = (stretch: Move[]) => {
+    // Moves are in time order, so the window slides: `first` to `end` are the ones near the move being judged.
+    let first = 0, end = 0, near = 0;
+    return stretch.filter(move => {
+      while (end < stretch.length && stretch[end].from.t < move.to.t + GPS.stepWindow) near += stretch[end++].metres;
+      while (stretch[first].to.t <= move.from.t - GPS.stepWindow) near -= stretch[first++].metres;
+      const steps = stepsAt(stretch[end - 1].to.t) - stepsAt(stretch[first].from.t);
+      return steps * GPS.maxStride >= near;
+    });
+  };
+  // Judge each stretch between pauses by its own steps, so a pause does not spoil the walking around it.
+  const pauses = fixes.flatMap((f, i) => i && f[5] ? [[fixes[i - 1][2], f[2]]] : []);
+  const stretches: Move[][] = [[]], missed: Move[] = [];
+  let p = 0;
+  for (const move of moves) {
+    while (p < pauses.length && pauses[p][1] <= move.from.t) p++;
+    if (p < pauses.length && pauses[p][0] < move.to.t) { missed.push(move); stretches.push([]); }
+    else stretches.at(-1)!.push(move);
+  }
+  const kept = stretches.map(onFoot);
+  // A missed move counts only between two that were on foot: locking the phone for a ride earns nothing.
+  return kept.flatMap((stretch, i) => {
+    const gap = missed[i];
+    if (!gap) return stretch;
+    const seconds = gap.to.t - gap.from.t;
+    const before = stretch.at(-1), after = kept[i + 1][0];
+    const walkedOn = before && before === stretches[i].at(-1) && after && after === stretches[i + 1][0];
+    return walkedOn && seconds <= GPS.maxPause && gap.metres / seconds <= GPS.maxPausedSpeed ? [...stretch, gap] : stretch;
   });
 }
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
@@ -205,8 +230,10 @@ export function parseFixes(value: unknown): Fix[] | null {
   let last = -1;
   // Either every reading has a step count or none does.
   const size = Array.isArray(value[0]) && value[0].length === 5 ? 5 : 4;
-  for (const f of value) {
-    if (!Array.isArray(f) || f.length !== size || !f.every(n => Number.isInteger(n))) return null;
+  for (const [i, f] of value.entries()) {
+    // The first reading after a pause carries a sixth number, always 1.
+    const resumed = i > 0 && size === 5 && Array.isArray(f) && f.length === 6 && f[5] === 1;
+    if (!Array.isArray(f) || (f.length !== size && !resumed) || !f.every(n => Number.isInteger(n))) return null;
     const [lat, lon, t, acc, steps = 0] = f as number[];
     if (steps < 0 || Math.abs(lat) > 9_000_000 || Math.abs(lon) > 18_000_000 || t < last || t > GPS.maxSeconds || acc < 0) return null;
     last = t;

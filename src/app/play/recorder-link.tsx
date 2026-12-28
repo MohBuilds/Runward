@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "./client";
+import { api, isApple } from "./client";
 
 /** Where players get the phone recorder: for now an Android APK. Unset: the recorder is not offered. */
 const download = process.env.NEXT_PUBLIC_RECORDER_URL;
@@ -17,8 +17,7 @@ export function RecorderLink({ league }: { league: string }) {
   // The recorder is Android only for now; an iPhone could not open the download.
   const [apple, setApple] = useState(true);
   useEffect(() => {
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const id = setTimeout(() => setApple(ios));
+    const id = setTimeout(() => setApple(isApple()));
     return () => clearTimeout(id);
   }, []);
   if (!download || apple) return null;
