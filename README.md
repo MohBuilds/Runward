@@ -1,6 +1,18 @@
-# Who Runs Here
+# Runward
 
-Walk or run with friends and take over places. Pick three places; whoever covers the most distance there this week holds them.
+**Who owns your usual route this week?** Pick three places with friends, then compete on distance. A walk to work can win the same street as a Sunday run.
+
+[**Open Who Runs Here ↗**](https://who-runs-here.vercel.app/) · [GPS rules](src/server/league/rules.ts) · [Architecture](docs/architecture.md) · [Quick start](#quick-start)
+
+![Who Runs Here showing a four-week season with three places and up to ten players](preview.jpg)
+
+Runward is the repository behind **Who Runs Here**, the name players see. Leagues run for four weeks with 2–10 players. Try a solo walk or invite a friend to start a league.
+
+## What counts as distance?
+
+The browser or Android recorder collects location fixes. The scoring rules check the route against each place. A manual distance carries an unverified label, and captains can require GPS.
+
+Run **npm test** to replay [synthetic walks](scripts/test-rules.ts). One route crosses a park for 600 metres. The test expects more than 430 and at most 500 metres to count inside the park. Other cases check that standing still, engine vibration and potholes don't register as steps.
 
 ## Quick start
 
@@ -56,3 +68,7 @@ A pilot for friends, live on Vercel. Players track outings with GPS in the brows
 ## Licence
 
 [MIT](LICENSE)
+
+---
+
+[**Explore MohBuilds**](https://github.com/MohBuilds) · [Muhammad Yekini](https://myekini.vercel.app/)
